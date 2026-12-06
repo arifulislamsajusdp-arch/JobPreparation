@@ -1,0 +1,469 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TipsAndUpdates
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.Difficulty
+import com.example.data.local.NetTopic
+import com.example.data.local.QuestionEntity
+import com.example.data.local.QuestionType
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.MonoCodeFamily
+
+@Composable
+fun QuestionBankScreen(
+    questions: List<QuestionEntity>,
+    totalMatchedCount: Int,
+    searchQuery: String,
+    selectedTopic: String,
+    selectedType: String,
+    selectedDifficulty: String,
+    attemptedFilter: String,
+    bookmarkedOnly: Boolean,
+    bookmarkedIds: Set<String>,
+    attemptedIds: Set<String>,
+    onSearchChange: (String) -> Unit,
+    onSelectTopic: (String) -> Unit,
+    onSelectType: (String) -> Unit,
+    onSelectDifficulty: (String) -> Unit,
+    onSelectAttemptedFilter: (String) -> Unit,
+    onToggleBookmarkedOnly: () -> Unit,
+    onToggleBookmark: (QuestionEntity) -> Unit,
+    onLoadMore: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp)
+        ) {
+            // Advanced Search + Multi-Filter Header
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "সার্চ"
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Clear,
+                                    contentDescription = "সার্চ মুছুন"
+                                )
+                            }
+                        }
+                    },
+                    placeholder = {
+                        Text("প্রশ্ন, IP, OSPF, সাবনেট বা কমান্ড খুঁজুন...")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("question_search_input")
+                )
+
+                // Topic Filter Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedTopic == "ALL",
+                        onClick = { onSelectTopic("ALL") },
+                        label = { Text("সব টপিক") }
+                    )
+                    NetTopic.entries.forEach { topic ->
+                        FilterChip(
+                            selected = selectedTopic == topic.key,
+                            onClick = { onSelectTopic(topic.key) },
+                            label = { Text(topic.shortEn) }
+                        )
+                    }
+                }
+
+                // Type + Difficulty + Bookmark Filter Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = attemptedFilter == "UNSEEN",
+                        onClick = {
+                            onSelectAttemptedFilter(if (attemptedFilter == "UNSEEN") "ALL" else "UNSEEN")
+                        },
+                        label = { Text("নতুন (বাকি)") },
+                        modifier = Modifier.testTag("filter_unseen_chip")
+                    )
+                    FilterChip(
+                        selected = attemptedFilter == "ATTEMPTED",
+                        onClick = {
+                            onSelectAttemptedFilter(if (attemptedFilter == "ATTEMPTED") "ALL" else "ATTEMPTED")
+                        },
+                        label = { Text("দেওয়া হয়েছে") },
+                        modifier = Modifier.testTag("filter_attempted_chip")
+                    )
+                    FilterChip(
+                        selected = bookmarkedOnly,
+                        onClick = onToggleBookmarkedOnly,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (bookmarkedOnly) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("বুকমার্ক") },
+                        modifier = Modifier.testTag("filter_bookmarked_chip")
+                    )
+                    FilterChip(
+                        selected = selectedType == "ALL",
+                        onClick = { onSelectType("ALL") },
+                        label = { Text("সব ধরন") }
+                    )
+                    QuestionType.entries.forEach { qType ->
+                        FilterChip(
+                            selected = selectedType == qType.key,
+                            onClick = { onSelectType(qType.key) },
+                            label = { Text(qType.labelBn) }
+                        )
+                    }
+                    Difficulty.entries.forEach { diff ->
+                        FilterChip(
+                            selected = selectedDifficulty == diff.key,
+                            onClick = {
+                                onSelectDifficulty(if (selectedDifficulty == diff.key) "ALL" else diff.key)
+                            },
+                            label = { Text(diff.labelBn) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "ফলাফল: ${questions.size}টি দেখানো হচ্ছে (মোট মিল: $totalMatchedCount)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (questions.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_empty_state),
+                            contentDescription = "কোনো প্রশ্ন পাওয়া যায়নি",
+                            modifier = Modifier
+                                .size(140.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                        )
+                        Text(
+                            text = "এই ফিল্টারে কোনো প্রশ্ন পাওয়া যায়নি",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "অন্য কীওয়ার্ড দিয়ে সার্চ করুন অথবা ফিল্টার রিসেট করুন।",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(questions, key = { it.id }) { question ->
+                        QuestionExpandableCard(
+                            question = question,
+                            isBookmarked = question.id in bookmarkedIds,
+                            isAttempted = question.id in attemptedIds,
+                            onToggleBookmark = { onToggleBookmark(question) }
+                        )
+                    }
+
+                    if (questions.size < totalMatchedCount && !bookmarkedOnly) {
+                        item {
+                            OutlinedButton(
+                                onClick = onLoadMore,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                                    .testTag("load_more_questions_button")
+                            ) {
+                                Text("আরও প্রশ্ন লোড করুন (${totalMatchedCount - questions.size}টি বাকি)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuestionExpandableCard(
+    question: QuestionEntity,
+    isBookmarked: Boolean,
+    isAttempted: Boolean,
+    onToggleBookmark: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val topicObj = NetTopic.fromKey(question.topic)
+    val qTypeObj = QuestionType.fromKey(question.questionType)
+    val diffObj = Difficulty.fromKey(question.difficulty)
+    val isAutoGenerated = remember(question.tags) { question.tags.contains("Auto-Generated") }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { expanded = !expanded }
+            .testTag("question_card_${question.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TagBadge(
+                        text = topicObj.shortEn,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    TagBadge(
+                        text = qTypeObj.labelBn,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    TagBadge(
+                        text = diffObj.labelBn,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isAttempted) {
+                        TagBadge(
+                            text = "দেওয়া হয়েছে",
+                            containerColor = EmeraldSuccess.copy(alpha = 0.16f),
+                            contentColor = EmeraldSuccess
+                        )
+                    }
+                    if (isAutoGenerated) {
+                        TagBadge(
+                            text = "অটো তৈরি",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onToggleBookmark,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("bookmark_button_${question.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = if (isBookmarked) "বুকমার্ক সরান" else "বুকমার্ক করুন",
+                        tint = if (isBookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Text(
+                text = question.questionBn,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "উত্তর লুকান" else "উত্তর দেখুন",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (expanded) "উত্তর ও ব্যাখ্যা লুকান" else "উত্তর ও ফর্মুলা দেখতে ট্যাপ করুন",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = question.answerBn,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+
+                    if (question.englishFormulaOrCli.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = question.englishFormulaOrCli,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = MonoCodeFamily,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
+                    if (question.explanationBn.isNotBlank()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TipsAndUpdates,
+                                contentDescription = "ভাইভা টিপস",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(18.dp)
+                            )
+                            Text(
+                                text = "ভাইভা টিপস: ${question.explanationBn}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagBadge(
+    text: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "NetViva Pro",
+  "description": "নেটওয়ার্কিং ভাইভা, ইন্টারভিউ প্রশ্নোত্তর, সাবনেটিং ক্যালকুলেটর, টাইমড এক্সাম এবং প্রগ্রেস অ্যানালাইসিস অ্যাপ (Offline + Firestore + GitHub Auto-Sync)।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

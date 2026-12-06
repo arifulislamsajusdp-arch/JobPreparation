@@ -1,0 +1,147 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.preferredTheme in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             (!('githubSyncUrl' in data) || (data.githubSyncUrl is string && data.githubSyncUrl.size() <= 500)) &&
+             data.lastSyncedVersion is int && data.lastSyncedVersion >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidExamAttempt(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.topicFilter is string && data.topicFilter.size() >= 1 && data.topicFilter.size() <= 50 &&
+             data.difficultyFilter is string && data.difficultyFilter.size() >= 1 && data.difficultyFilter.size() <= 20 &&
+             data.examMode in ['MIXED', 'MCQ', 'WRITTEN', 'VIVA'] &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 100 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.totalQuestions &&
+             data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 10800 &&
+             data.topicBreakdown is map && data.topicBreakdown.size() <= 20 &&
+             data.completedAt is timestamp && data.completedAt <= request.time;
+    }
+
+    function isValidBookmark(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.questionId) &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 50 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAttemptedQuestion(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.questionId) &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 50 &&
+             data.questionType in ['MCQ', 'WRITTEN', 'VIVA', 'CALCULATION'] &&
+             data.attemptCount is int && data.attemptCount >= 1 && data.attemptCount <= 1000 &&
+             data.lastCorrect is bool &&
+             data.lastAttemptedAt is timestamp && data.lastAttemptedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'preferredTheme', 'lastSyncedVersion', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'preferredTheme', 'githubSyncUrl', 'lastSyncedVersion', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'preferredTheme', 'githubSyncUrl', 'lastSyncedVersion', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /examAttempts/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(attemptId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(attemptId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'topicFilter', 'difficultyFilter', 'examMode', 'totalQuestions', 'correctCount', 'scorePercent', 'durationSeconds', 'topicBreakdown', 'completedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'topicFilter', 'difficultyFilter', 'examMode', 'totalQuestions', 'correctCount', 'scorePercent', 'durationSeconds', 'topicBreakdown', 'completedAt']) &&
+                         isValidExamAttempt(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(attemptId);
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().questionId == bookmarkId &&
+                         incoming().keys().hasAll(['userId', 'questionId', 'topic', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'questionId', 'topic', 'createdAt']) &&
+                         isValidBookmark(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId);
+      }
+
+      match /attemptedQuestions/{questionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(questionId);
+        allow list: if isOwner(userId);
+
+        allow create, update: if isOwner(userId) &&
+                                 isValidId(userId) &&
+                                 isValidId(questionId) &&
+                                 incoming().userId == request.auth.uid &&
+                                 incoming().questionId == questionId &&
+                                 incoming().keys().hasAll(['userId', 'questionId', 'topic', 'questionType', 'attemptCount', 'lastCorrect', 'lastAttemptedAt']) &&
+                                 incoming().keys().hasOnly(['userId', 'questionId', 'topic', 'questionType', 'attemptCount', 'lastCorrect', 'lastAttemptedAt']) &&
+                                 isValidAttemptedQuestion(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(questionId);
+      }
+    }
+
+    match /publicQuestions/{questionId} {
+      allow get: if isSignedIn() && isValidId(questionId) && existing().published == true;
+      allow list: if isSignedIn() && existing().published == true;
+      allow write: if false;
+    }
+  }
+}

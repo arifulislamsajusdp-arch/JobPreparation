@@ -1,0 +1,271 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, theme preference, and GitHub sync configuration.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "description": "User Gmail address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Google profile photo URL."
+        },
+        "preferredTheme": {
+          "type": "string",
+          "enum": ["SYSTEM", "LIGHT", "DARK"],
+          "description": "Selected app theme mode."
+        },
+        "githubSyncUrl": {
+          "type": "string",
+          "description": "Optional raw GitHub JSON URL for automatic question bank updates."
+        },
+        "lastSyncedVersion": {
+          "type": "integer",
+          "description": "Latest synced question bank version integer."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "preferredTheme",
+        "lastSyncedVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamAttempt": {
+      "title": "ExamAttempt",
+      "description": "Completed timed networking exam attempt and topic-wise score breakdown.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "topicFilter": {
+          "type": "string",
+          "description": "Selected exam topic or ALL."
+        },
+        "difficultyFilter": {
+          "type": "string",
+          "description": "Selected difficulty filter or ALL."
+        },
+        "examMode": {
+          "type": "string",
+          "enum": ["MIXED", "MCQ", "WRITTEN", "VIVA"],
+          "description": "Selected exam question mode."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total number of questions in the exam."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Number of correctly answered questions."
+        },
+        "scorePercent": {
+          "type": "integer",
+          "description": "Calculated integer score percentage (0..100)."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Elapsed exam time in seconds."
+        },
+        "topicBreakdown": {
+          "type": "object",
+          "description": "Map of topic name to percentage score."
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when exam was submitted."
+        }
+      },
+      "required": [
+        "userId",
+        "topicFilter",
+        "difficultyFilter",
+        "examMode",
+        "totalQuestions",
+        "correctCount",
+        "scorePercent",
+        "durationSeconds",
+        "topicBreakdown",
+        "completedAt"
+      ]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "Bookmarked networking interview question reference for quick review.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "questionId": {
+          "type": "string",
+          "description": "Identifier of the bookmarked question."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Topic category of the bookmarked question."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when bookmarked."
+        }
+      },
+      "required": ["userId", "questionId", "topic", "createdAt"]
+    },
+    "AttemptedQuestionRecord": {
+      "title": "AttemptedQuestionRecord",
+      "description": "Tracks questions already taken in exams so exams never repeat seen sheets and users know completed questions.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "questionId": {
+          "type": "string",
+          "description": "Identifier of the attempted question."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Networking topic identifier."
+        },
+        "questionType": {
+          "type": "string",
+          "description": "Question type (MCQ, WRITTEN, VIVA, CALCULATION)."
+        },
+        "attemptCount": {
+          "type": "integer",
+          "description": "Number of times attempted."
+        },
+        "lastCorrect": {
+          "type": "boolean",
+          "description": "Whether the latest attempt was marked correct."
+        },
+        "lastAttemptedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest exam attempt."
+        }
+      },
+      "required": [
+        "userId",
+        "questionId",
+        "topic",
+        "questionType",
+        "attemptCount",
+        "lastCorrect",
+        "lastAttemptedAt"
+      ]
+    },
+    "PublicQuestion": {
+      "title": "PublicQuestion",
+      "description": "Scalable cloud question catalog entry synced in paginated batches.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "Networking topic identifier."
+        },
+        "questionType": {
+          "type": "string",
+          "description": "Question category (VIVA_SHORT, VIVA_LONG, MCQ, CALCULATION)."
+        },
+        "difficulty": {
+          "type": "string",
+          "description": "Difficulty level (EASY, MEDIUM, HARD)."
+        },
+        "questionBn": {
+          "type": "string",
+          "description": "Question prompt in Bengali."
+        },
+        "answerBn": {
+          "type": "string",
+          "description": "Detailed answer in Bengali."
+        },
+        "explanationBn": {
+          "type": "string",
+          "description": "Explanation and interview tips in Bengali."
+        },
+        "englishFormulaOrCli": {
+          "type": "string",
+          "description": "Technical formula or CLI command in English."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Content revision number."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the question is published for authenticated students."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last content update timestamp."
+        }
+      },
+      "required": [
+        "topic",
+        "questionType",
+        "difficulty",
+        "questionBn",
+        "answerBn",
+        "explanationBn",
+        "version",
+        "published",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and sync preferences."
+    },
+    "/users/{userId}/examAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExamAttempt" },
+      "description": "Per-user timed exam attempt history and analytics."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "Per-user saved question bookmarks."
+    },
+    "/users/{userId}/attemptedQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/AttemptedQuestionRecord" },
+      "description": "Per-user attempted exam question tracking."
+    },
+    "/publicQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/PublicQuestion" },
+      "description": "Read-only scalable cloud question bank synchronized into local FTS cache."
+    }
+  }
+}
