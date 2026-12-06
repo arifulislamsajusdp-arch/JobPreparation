@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">NetViva Pro</string>
+    <string name="default_web_client_id">dummy_client_id_for_build.apps.googleusercontent.com</string>
 </resources>
