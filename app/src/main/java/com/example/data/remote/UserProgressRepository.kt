@@ -13,13 +13,16 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class UserProgressRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
@@ -29,112 +32,133 @@ class UserProgressRepository(
             ?: throw IllegalStateException("Firestore ব্যবহারের আগে Gmail দিয়ে সাইন-ইন করুন।")
     }
 
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+    private fun authenticatedUidMatchesFlow(userId: String): Flow<Boolean> =
+        AuthManager.authStateFlow(auth)
+            .map { it?.uid == userId }
+            .distinctUntilChanged()
+
+    fun observeUserProfile(userId: String): Flow<UserProfile?> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
         val path = "users/$userId"
-        emitAll(
-            db.collection("users").document(userId)
-                .snapshots()
-                .map { snapshot ->
-                    if (snapshot.exists()) {
-                        snapshot.toObject(
-                            UserProfile::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )
-                    } else null
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+        return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
+            if (!isAuthed) {
+                flowOf(null)
+            } else {
+                db.collection("users").document(userId)
+                    .snapshots()
+                    .map { snapshot ->
+                        if (snapshot.exists()) {
+                            snapshot.toObject(
+                                UserProfile::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                            )
+                        } else null
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                        }
+                        throw error
+                    }
+            }
+        }
     }
 
-    fun observeExamAttempts(userId: String): Flow<List<ExamAttempt>> = flow {
+    fun observeExamAttempts(userId: String): Flow<List<ExamAttempt>> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
         val path = "users/$userId/examAttempts"
-        emitAll(
-            db.collection("users").document(userId).collection("examAttempts")
-                .orderBy("completedAt", Query.Direction.DESCENDING)
-                .limit(50)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        ExamAttempt::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+        return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
+            if (!isAuthed) {
+                flowOf(emptyList())
+            } else {
+                db.collection("users").document(userId).collection("examAttempts")
+                    .orderBy("completedAt", Query.Direction.DESCENDING)
+                    .limit(50)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            ExamAttempt::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        }
+                        throw error
+                    }
+            }
+        }
     }
 
-    fun observeBookmarks(userId: String): Flow<List<UserBookmark>> = flow {
+    fun observeBookmarks(userId: String): Flow<List<UserBookmark>> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
         val path = "users/$userId/bookmarks"
-        emitAll(
-            db.collection("users").document(userId).collection("bookmarks")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        UserBookmark::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+        return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
+            if (!isAuthed) {
+                flowOf(emptyList())
+            } else {
+                db.collection("users").document(userId).collection("bookmarks")
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            UserBookmark::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        }
+                        throw error
+                    }
+            }
+        }
     }
 
-    fun observeAttemptedQuestions(userId: String): Flow<List<AttemptedQuestionRecord>> = flow {
+    fun observeAttemptedQuestions(userId: String): Flow<List<AttemptedQuestionRecord>> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
         val path = "users/$userId/attemptedQuestions"
-        emitAll(
-            db.collection("users").document(userId).collection("attemptedQuestions")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        AttemptedQuestionRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+        return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
+            if (!isAuthed) {
+                flowOf(emptyList())
+            } else {
+                db.collection("users").document(userId).collection("attemptedQuestions")
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            AttemptedQuestionRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        }
+                        throw error
+                    }
+            }
+        }
     }
 
     suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {

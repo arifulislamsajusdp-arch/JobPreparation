@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,11 +97,57 @@ fun SyncAndProfileSheet(
     var inviteEmailsInput by remember { mutableStateOf("") }
     var shareFeedbackBn by remember { mutableStateOf<String?>(null) }
     var notifGranted by remember { mutableStateOf(UpdateNotificationHelper.hasNotificationPermission(context)) }
+    var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         notifGranted = granted || UpdateNotificationHelper.hasNotificationPermission(context)
+    }
+
+    if (showLogoutConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirmDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    contentDescription = null,
+                    tint = CrimsonError
+                )
+            },
+            title = {
+                Text(tr("লগআউট নিশ্চিত করুন", "Confirm Sign Out"))
+            },
+            text = {
+                Text(
+                    tr(
+                        "আপনি কি নিশ্চিতভাবে আপনার Gmail অ্যাকাউন্ট থেকে লগআউট করতে চান? কনফার্ম না করা পর্যন্ত আপনি অ্যাপে লগইন থাকবেন।",
+                        "Are you sure you want to sign out of your Gmail account? You will stay signed in until you confirm."
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutConfirmDialog = false
+                        onSignOut()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = CrimsonError),
+                    modifier = Modifier.testTag("confirm_logout_button")
+                ) {
+                    Text(tr("হ্যাঁ, লগআউট করুন", "Yes, Sign Out"), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showLogoutConfirmDialog = false },
+                    modifier = Modifier.testTag("cancel_logout_button")
+                ) {
+                    Text(tr("বাতিল করুন", "Cancel"))
+                }
+            },
+            modifier = Modifier.testTag("logout_confirm_dialog")
+        )
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -494,7 +542,7 @@ fun SyncAndProfileSheet(
             HorizontalDivider()
 
             OutlinedButton(
-                onClick = onSignOut,
+                onClick = { showLogoutConfirmDialog = true },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonError),
                 modifier = Modifier

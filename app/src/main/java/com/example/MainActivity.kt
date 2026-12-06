@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -77,6 +80,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.NetVivaDatabase
+import com.example.data.local.PersistedAuthSession
 import com.example.data.local.ThemePreferences
 import com.example.data.remote.AuthManager
 import com.example.data.remote.UserProgressRepository
@@ -91,6 +95,9 @@ import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.screens.SyncAndProfileSheet
 import com.example.ui.screens.UserHeaderBar
 import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.BrightCyan
+import com.example.ui.theme.DeepBluePrimary
+import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.NetVivaTheme
@@ -103,6 +110,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_QUESTIONS = "questions"
@@ -172,29 +180,83 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal fun resolveActiveAuthSession(
+    firebaseSession: PersistedAuthSession?,
+    persistedSession: PersistedAuthSession?
+): PersistedAuthSession? {
+    if (firebaseSession != null && firebaseSession.isLoggedIn && firebaseSession.uid.isNotBlank()) {
+        return firebaseSession.copy(
+            displayName = firebaseSession.displayName.ifBlank { persistedSession?.displayName.orEmpty() },
+            email = firebaseSession.email.ifBlank { persistedSession?.email.orEmpty() },
+            photoUrl = firebaseSession.photoUrl.ifBlank { persistedSession?.photoUrl.orEmpty() }
+        )
+    }
+    if (persistedSession == null) return null
+    return if (persistedSession.isLoggedIn && persistedSession.uid.isNotBlank()) {
+        persistedSession
+    } else {
+        PersistedAuthSession(isLoggedIn = false)
+    }
+}
+
 @Composable
 fun NetVivaRootApp() {
     val context = LocalContext.current
     val themePrefs = remember(context) { ThemePreferences(context) }
     val persistedTheme by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val persistedLanguage by themePrefs.appLanguageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BN)
+    val persistedSession by themePrefs.authSessionFlow.collectAsStateWithLifecycle(initialValue = null)
     val currentUser by AuthManager.authStateFlow(Firebase.auth)
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
+    LaunchedEffect(
+        currentUser?.uid,
+        currentUser?.displayName,
+        currentUser?.email,
+        currentUser?.photoUrl
+    ) {
+        currentUser?.let { themePrefs.saveAuthSession(it) }
+    }
+
+    val firebaseSession = currentUser?.let { user ->
+        PersistedAuthSession(
+            isLoggedIn = true,
+            uid = user.uid,
+            displayName = user.displayName.orEmpty(),
+            email = user.email.orEmpty(),
+            photoUrl = user.photoUrl?.toString().orEmpty()
+        )
+    }
+    val activeSession = resolveActiveAuthSession(firebaseSession, persistedSession)
+
     CompositionLocalProvider(LocalAppLanguage provides persistedLanguage) {
         NetVivaTheme(themeMode = persistedTheme) {
-            val user = currentUser
-            if (user == null) {
-                AuthScreen(
-                    themePrefs = themePrefs,
-                    onAuthSuccess = { /* AuthStateListener updates currentUser reactively */ }
-                )
-            } else {
-                key(user.uid) {
-                    NetVivaMainShell(
-                        firebaseUser = user,
-                        themePrefs = themePrefs
+            when {
+                activeSession == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.verticalGradient(listOf(DeepNavy, DeepBluePrimary)))
+                            .testTag("session_restoring_loader"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = BrightCyan)
+                    }
+                }
+                !activeSession.isLoggedIn -> {
+                    AuthScreen(
+                        themePrefs = themePrefs,
+                        onAuthSuccess = { /* AuthStateListener & saved session update reactively */ }
                     )
+                }
+                else -> {
+                    key(activeSession.uid) {
+                        NetVivaMainShell(
+                            activeSession = activeSession,
+                            firebaseUser = currentUser,
+                            themePrefs = themePrefs
+                        )
+                    }
                 }
             }
         }
@@ -203,10 +265,11 @@ fun NetVivaRootApp() {
 
 @Composable
 private fun NetVivaMainShell(
-    firebaseUser: FirebaseUser,
+    activeSession: PersistedAuthSession,
+    firebaseUser: FirebaseUser?,
     themePrefs: ThemePreferences
 ) {
-    val currentUserId = firebaseUser.uid
+    val currentUserId = activeSession.uid
     val viewModel: NetVivaViewModel = viewModel(
         key = currentUserId,
         factory = viewModelFactory {
@@ -231,6 +294,19 @@ private fun NetVivaMainShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    LaunchedEffect(currentUserId, firebaseUser) {
+        if (firebaseUser == null) {
+            AuthManager.attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                scope = scope,
+                onAuthSuccess = {},
+                onUnauthenticated = {}
+            )
+        }
+    }
+
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_DASHBOARD
@@ -296,13 +372,15 @@ private fun NetVivaMainShell(
 
     val profileData = (userProfileState as? UiState.Success)?.data
     val displayName = profileData?.displayName?.ifBlank { null }
-        ?: firebaseUser.displayName
-        ?: "NetViva শিক্ষার্থী"
+        ?: firebaseUser?.displayName?.ifBlank { null }
+        ?: activeSession.displayName.ifBlank { null }
+        ?: tr("NetViva শিক্ষার্থী", "NetViva Learner")
     val email = profileData?.email?.ifBlank { null }
-        ?: firebaseUser.email
-        ?: ""
+        ?: firebaseUser?.email?.ifBlank { null }
+        ?: activeSession.email
     val photoUrl = profileData?.photoUrl?.ifBlank { null }
-        ?: firebaseUser.photoUrl?.toString()
+        ?: firebaseUser?.photoUrl?.toString()?.ifBlank { null }
+        ?: activeSession.photoUrl.ifBlank { null }
     val examAttempts = (examAttemptsState as? UiState.Success)?.data ?: emptyList()
 
     fun navigateToTab(route: String) {
@@ -618,7 +696,10 @@ private fun NetVivaMainShell(
             onCheckUpdatesAndSync = { repo, url -> viewModel.checkGitHubUpdates(repo, url, silent = false) },
             onSignOut = {
                 showSyncSheet = false
-                AuthManager.signOut(credentialManager, scope)
+                scope.launch {
+                    themePrefs.clearAuthSession()
+                    AuthManager.signOut(credentialManager, scope)
+                }
             }
         )
     }

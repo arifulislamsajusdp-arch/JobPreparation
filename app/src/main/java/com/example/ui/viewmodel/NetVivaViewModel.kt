@@ -16,6 +16,7 @@ import com.example.data.local.SeedQuestionsPart3
 import com.example.data.local.ThemePreferences
 import com.example.data.local.TopicCountRow
 import com.example.data.remote.AttemptedQuestionInput
+import com.example.data.remote.AuthManager
 import com.example.data.remote.ExamAttempt
 import com.example.data.remote.UserBookmark
 import com.example.data.remote.UserProfile
@@ -340,6 +341,20 @@ class NetVivaViewModel(
     init {
         bootstrapContentAndProfile()
         syncAttemptedQuestionsFromCloud()
+        observeRestoredFirebaseSession()
+    }
+
+    private fun observeRestoredFirebaseSession() {
+        viewModelScope.launch {
+            AuthManager.authStateFlow(Firebase.auth)
+                .distinctUntilChanged { old, new -> old?.uid == new?.uid }
+                .collect { user ->
+                    if (user != null && user.uid == currentUserId) {
+                        userRepo.ensureUserProfile(user)
+                        userRepo.syncPublicQuestionsFromFirestore(dao)
+                    }
+                }
+        }
     }
 
     private fun bootstrapContentAndProfile() {
@@ -352,13 +367,7 @@ class NetVivaViewModel(
                 dao.upsertFormulas(SeedFormulas.items)
             }
 
-            // Ensure Firestore profile exists for signed-in Gmail user
-            Firebase.auth.currentUser?.let { user ->
-                userRepo.ensureUserProfile(user)
-            }
-
-            // Background paginated cloud catalog + GitHub auto-sync & update check (non-blocking if offline)
-            userRepo.syncPublicQuestionsFromFirestore(dao)
+            // GitHub auto-sync & update check (non-blocking if offline)
             val savedRepo = themePrefs.githubRepoFlow.first()
             val savedUrl = themePrefs.githubUrlFlow.first()
             if (savedRepo.isNotBlank() || savedUrl.isNotBlank()) {
