@@ -20,6 +20,12 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val defaultGithubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "")
+      .trim()
+      .takeIf { Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(it) }
+      ?: ""
+    buildConfigField("String", "DEFAULT_GITHUB_REPO", "\"$defaultGithubRepo\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

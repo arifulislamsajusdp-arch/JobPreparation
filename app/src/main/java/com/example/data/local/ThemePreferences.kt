@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.BuildConfig
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,12 +20,16 @@ class ThemePreferences(context: Context) {
         ThemeMode.fromString(prefs[KEY_THEME_MODE])
     }
 
+    val appLanguageFlow: Flow<AppLanguage> = appContext.dataStore.data.map { prefs ->
+        AppLanguage.fromCode(prefs[KEY_APP_LANGUAGE])
+    }
+
     val githubUrlFlow: Flow<String> = appContext.dataStore.data.map { prefs ->
         prefs[KEY_GITHUB_URL] ?: ""
     }
 
     val githubRepoFlow: Flow<String> = appContext.dataStore.data.map { prefs ->
-        prefs[KEY_GITHUB_REPO] ?: ""
+        (prefs[KEY_GITHUB_REPO] ?: "").ifBlank { BuildConfig.DEFAULT_GITHUB_REPO }
     }
 
     val dismissedReleaseTagFlow: Flow<String> = appContext.dataStore.data.map { prefs ->
@@ -37,6 +43,12 @@ class ThemePreferences(context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         appContext.dataStore.edit { prefs ->
             prefs[KEY_THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        appContext.dataStore.edit { prefs ->
+            prefs[KEY_APP_LANGUAGE] = language.code
         }
     }
 
@@ -61,6 +73,7 @@ class ThemePreferences(context: Context) {
 
     private companion object {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         val KEY_GITHUB_URL = stringPreferencesKey("github_sync_url")
         val KEY_GITHUB_REPO = stringPreferencesKey("github_repo_slug")
         val KEY_DISMISSED_RELEASE_TAG = stringPreferencesKey("dismissed_release_tag")

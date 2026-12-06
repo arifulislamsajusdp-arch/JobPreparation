@@ -2,6 +2,8 @@ name: Build & Publish NetViva Pro APK
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -37,6 +39,8 @@ jobs:
           fi
 
       - name: Build Debug APK
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
@@ -59,11 +63,10 @@ jobs:
           path: dist/*.apk
 
       - name: Publish GitHub Release
-        env:
-          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
-          name: NetViva Pro ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          name: NetViva Pro ${{ github.event.inputs.release_tag || github.ref_name }}
           files: dist/*.apk
           generate_release_notes: true

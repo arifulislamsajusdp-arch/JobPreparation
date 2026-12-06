@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -89,9 +90,12 @@ import com.example.ui.screens.ProgressReportScreen
 import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.screens.SyncAndProfileSheet
 import com.example.ui.screens.UserHeaderBar
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.NetVivaTheme
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.tr
 import com.example.ui.viewmodel.NetVivaViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.ui.viewmodel.UpdateNotificationEvent
@@ -109,6 +113,7 @@ const val ROUTE_REPORTS = "reports"
 private data class NavTabItem(
     val route: String,
     val labelBn: String,
+    val labelEn: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
@@ -118,6 +123,7 @@ private val navTabs = listOf(
     NavTabItem(
         route = ROUTE_DASHBOARD,
         labelBn = "হোম",
+        labelEn = "Home",
         selectedIcon = Icons.Rounded.Home,
         unselectedIcon = Icons.Outlined.Home,
         testTag = "nav_home"
@@ -125,6 +131,7 @@ private val navTabs = listOf(
     NavTabItem(
         route = ROUTE_QUESTIONS,
         labelBn = "প্রশ্নব্যাংক",
+        labelEn = "Questions",
         selectedIcon = Icons.AutoMirrored.Rounded.MenuBook,
         unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
         testTag = "nav_questions"
@@ -132,6 +139,7 @@ private val navTabs = listOf(
     NavTabItem(
         route = ROUTE_LAB,
         labelBn = "ফর্মুলা",
+        labelEn = "Formulas",
         selectedIcon = Icons.Rounded.Calculate,
         unselectedIcon = Icons.Outlined.Calculate,
         testTag = "nav_lab"
@@ -139,6 +147,7 @@ private val navTabs = listOf(
     NavTabItem(
         route = ROUTE_EXAM,
         labelBn = "এক্সাম",
+        labelEn = "Exam",
         selectedIcon = Icons.Rounded.Timer,
         unselectedIcon = Icons.Outlined.Timer,
         testTag = "nav_exam"
@@ -146,6 +155,7 @@ private val navTabs = listOf(
     NavTabItem(
         route = ROUTE_REPORTS,
         labelBn = "রিপোর্ট",
+        labelEn = "Reports",
         selectedIcon = Icons.Rounded.Assessment,
         unselectedIcon = Icons.Outlined.Assessment,
         testTag = "nav_reports"
@@ -167,21 +177,25 @@ fun NetVivaRootApp() {
     val context = LocalContext.current
     val themePrefs = remember(context) { ThemePreferences(context) }
     val persistedTheme by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+    val persistedLanguage by themePrefs.appLanguageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BN)
     val currentUser by AuthManager.authStateFlow(Firebase.auth)
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
-    NetVivaTheme(themeMode = persistedTheme) {
-        val user = currentUser
-        if (user == null) {
-            AuthScreen(
-                onAuthSuccess = { /* AuthStateListener updates currentUser reactively */ }
-            )
-        } else {
-            key(user.uid) {
-                NetVivaMainShell(
-                    firebaseUser = user,
-                    themePrefs = themePrefs
+    CompositionLocalProvider(LocalAppLanguage provides persistedLanguage) {
+        NetVivaTheme(themeMode = persistedTheme) {
+            val user = currentUser
+            if (user == null) {
+                AuthScreen(
+                    themePrefs = themePrefs,
+                    onAuthSuccess = { /* AuthStateListener updates currentUser reactively */ }
                 )
+            } else {
+                key(user.uid) {
+                    NetVivaMainShell(
+                        firebaseUser = user,
+                        themePrefs = themePrefs
+                    )
+                }
             }
         }
     }
@@ -224,6 +238,7 @@ private fun NetVivaMainShell(
     var showSyncSheet by remember { mutableStateOf(false) }
 
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val githubRepo by viewModel.githubRepo.collectAsStateWithLifecycle()
     val githubUrl by viewModel.githubSyncUrl.collectAsStateWithLifecycle()
@@ -311,12 +326,14 @@ private fun NetVivaMainShell(
                     email = email,
                     photoUrl = photoUrl,
                     themeMode = themeMode,
+                    appLanguage = appLanguage,
                     syncState = syncState,
                     hasUpdateNotification = appUpdateInfo != null || contentUpdateNotice != null,
                     onToggleTheme = {
                         val next = if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
                         viewModel.setThemeMode(next)
                     },
+                    onToggleLanguage = viewModel::toggleAppLanguage,
                     onOpenSyncAndProfile = {
                         viewModel.clearSyncBanner()
                         showSyncSheet = true
@@ -331,18 +348,19 @@ private fun NetVivaMainShell(
                     ) {
                         navTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
+                            val tabLabel = tr(tab.labelBn, tab.labelEn)
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { navigateToTab(tab.route) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.labelBn
+                                        contentDescription = tabLabel
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = tab.labelBn,
+                                        text = tabLabel,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -365,16 +383,17 @@ private fun NetVivaMainShell(
                     ) {
                         navTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
+                            val tabLabel = tr(tab.labelBn, tab.labelEn)
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { navigateToTab(tab.route) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.labelBn
+                                        contentDescription = tabLabel
                                     )
                                 },
-                                label = { Text(tab.labelBn) },
+                                label = { Text(tabLabel) },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -401,18 +420,18 @@ private fun NetVivaMainShell(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.SystemUpdate,
-                                        contentDescription = "নতুন অ্যাপ আপডেট",
+                                        contentDescription = tr("নতুন অ্যাপ আপডেট", "New App Update"),
                                         tint = EmeraldSuccess
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "নতুন আপডেট: ${release.versionTag}",
+                                            text = tr("নতুন আপডেট: ${release.versionTag}", "New Update: ${release.versionTag}"),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = EmeraldSuccess
                                         )
                                         Text(
-                                            text = "GitHub থেকে নতুন APK ডাউনলোড করুন",
+                                            text = tr("GitHub থেকে নতুন APK ডাউনলোড করুন", "Download latest APK from GitHub"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -426,7 +445,7 @@ private fun NetVivaMainShell(
                                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
                                         modifier = Modifier.testTag("banner_download_update_button")
                                     ) {
-                                        Text("আপডেট", style = MaterialTheme.typography.labelMedium)
+                                        Text(tr("আপডেট", "Update"), style = MaterialTheme.typography.labelMedium)
                                     }
                                     IconButton(
                                         onClick = viewModel::dismissAppUpdateBanner,
@@ -434,7 +453,7 @@ private fun NetVivaMainShell(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = "বন্ধ করুন",
+                                            contentDescription = tr("বন্ধ করুন", "Dismiss"),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -462,7 +481,7 @@ private fun NetVivaMainShell(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.NewReleases,
-                                        contentDescription = "নতুন প্রশ্ন আপডেট",
+                                        contentDescription = tr("নতুন প্রশ্ন আপডেট", "New question update"),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -477,7 +496,7 @@ private fun NetVivaMainShell(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = "বন্ধ করুন",
+                                            contentDescription = tr("বন্ধ করুন", "Dismiss"),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -587,6 +606,7 @@ private fun NetVivaMainShell(
             displayName = displayName,
             email = email,
             currentThemeMode = themeMode,
+            currentLanguage = appLanguage,
             currentGithubRepo = githubRepo,
             currentGithubUrl = githubUrl,
             syncedVersion = syncedVersion,
@@ -594,6 +614,7 @@ private fun NetVivaMainShell(
             appUpdateInfo = appUpdateInfo,
             onDismiss = { showSyncSheet = false },
             onSelectTheme = viewModel::setThemeMode,
+            onSelectLanguage = viewModel::setAppLanguage,
             onCheckUpdatesAndSync = { repo, url -> viewModel.checkGitHubUpdates(repo, url, silent = false) },
             onSignOut = {
                 showSyncSheet = false

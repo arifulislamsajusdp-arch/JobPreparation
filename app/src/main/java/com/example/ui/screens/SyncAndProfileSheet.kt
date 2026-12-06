@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -25,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
@@ -53,11 +58,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.sync.AppReleaseInfo
+import com.example.data.sync.GitHubSyncService
 import com.example.data.sync.UpdateNotificationHelper
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.MonoCodeFamily
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.tr
 import com.example.ui.viewmodel.SyncState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +75,7 @@ fun SyncAndProfileSheet(
     displayName: String,
     email: String,
     currentThemeMode: ThemeMode,
+    currentLanguage: AppLanguage,
     currentGithubRepo: String,
     currentGithubUrl: String,
     syncedVersion: Int,
@@ -73,12 +83,17 @@ fun SyncAndProfileSheet(
     appUpdateInfo: AppReleaseInfo?,
     onDismiss: () -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onCheckUpdatesAndSync: (repo: String, rawJsonUrl: String) -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val syncHelper = remember { GitHubSyncService() }
     var repoInput by remember(currentGithubRepo) { mutableStateOf(currentGithubRepo) }
     var urlInput by remember(currentGithubUrl) { mutableStateOf(currentGithubUrl) }
+    var inviteEmailsInput by remember { mutableStateOf("") }
+    var shareFeedbackBn by remember { mutableStateOf<String?>(null) }
     var notifGranted by remember { mutableStateOf(UpdateNotificationHelper.hasNotificationPermission(context)) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -96,7 +111,7 @@ fun SyncAndProfileSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "প্রোফাইল ও GitHub অটো-আপডেট",
+                text = tr("প্রোফাইল ও GitHub অটো-আপডেট", "Profile & GitHub Auto-Update"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -110,7 +125,10 @@ fun SyncAndProfileSheet(
                     Text(text = displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(text = email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        text = "অ্যাপ ভার্সন: v${BuildConfig.VERSION_NAME} • প্রশ্নভাণ্ডার: v$syncedVersion (Offline Ready)",
+                        text = tr(
+                            "অ্যাপ ভার্সন: v${BuildConfig.VERSION_NAME} • প্রশ্নভাণ্ডার: v$syncedVersion (Offline Ready)",
+                            "App Version: v${BuildConfig.VERSION_NAME} • Question Bank: v$syncedVersion (Offline Ready)"
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 4.dp)
@@ -137,11 +155,14 @@ fun SyncAndProfileSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = "নতুন অ্যাপ আপডেট",
+                                contentDescription = tr("নতুন অ্যাপ আপডেট", "New App Update"),
                                 tint = EmeraldSuccess
                             )
                             Text(
-                                text = "নতুন APK আপডেট পাওয়া গেছে (${appUpdateInfo.versionTag})",
+                                text = tr(
+                                    "নতুন APK আপডেট পাওয়া গেছে (${appUpdateInfo.versionTag})",
+                                    "New APK Update Available (${appUpdateInfo.versionTag})"
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldSuccess
@@ -164,29 +185,46 @@ fun SyncAndProfileSheet(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("GitHub থেকে নতুন APK ডাউনলোড করুন")
+                            Text(tr("GitHub থেকে নতুন APK ডাউনলোড করুন", "Download New APK from GitHub"))
                         }
                     }
                 }
             }
 
+            // Language Switcher (Bangla / English)
+            Text(tr("অ্যাপ ভাষা / App Language", "App Language / অ্যাপ ভাষা"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = currentLanguage == AppLanguage.BN,
+                    onClick = { onSelectLanguage(AppLanguage.BN) },
+                    label = { Text("বাংলা (Bangla)") },
+                    modifier = Modifier.testTag("lang_chip_bn")
+                )
+                FilterChip(
+                    selected = currentLanguage == AppLanguage.EN,
+                    onClick = { onSelectLanguage(AppLanguage.EN) },
+                    label = { Text("English") },
+                    modifier = Modifier.testTag("lang_chip_en")
+                )
+            }
+
             // Theme Mode Switcher
-            Text("অ্যাপ থিম নির্বাচন", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(tr("অ্যাপ থিম নির্বাচন", "App Theme"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = currentThemeMode == ThemeMode.SYSTEM,
                     onClick = { onSelectTheme(ThemeMode.SYSTEM) },
-                    label = { Text("সিস্টেম") }
+                    label = { Text(tr("সিস্টেম", "System")) }
                 )
                 FilterChip(
                     selected = currentThemeMode == ThemeMode.LIGHT,
                     onClick = { onSelectTheme(ThemeMode.LIGHT) },
-                    label = { Text("লাইট") }
+                    label = { Text(tr("লাইট", "Light")) }
                 )
                 FilterChip(
                     selected = currentThemeMode == ThemeMode.DARK,
                     onClick = { onSelectTheme(ThemeMode.DARK) },
-                    label = { Text("ডার্ক") }
+                    label = { Text(tr("ডার্ক", "Dark")) }
                 )
             }
 
@@ -210,20 +248,26 @@ fun SyncAndProfileSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.NotificationsActive,
-                            contentDescription = "আপডেট নটিফিকেশন",
+                            contentDescription = tr("আপডেট নটিফিকেশন", "Update Notifications"),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Column {
                             Text(
-                                text = "ফোনে আপডেট নটিফিকেশন",
+                                text = tr("ফোনে আপডেট নটিফিকেশন", "Phone Update Notifications"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = if (notifGranted) {
-                                    "চালু আছে — GitHub-এ আপডেট দিলেই নোটিফিকেশন পাবেন।"
+                                    tr(
+                                        "চালু আছে — GitHub-এ আপডেট দিলেই নোটিফিকেশন পাবেন।",
+                                        "Enabled — you'll get notified on every GitHub update."
+                                    )
                                 } else {
-                                    "ভবিষ্যতে GitHub-এ নতুন ভার্সন দিলে নোটিফিকেশন পেতে অনুমতি দিন।"
+                                    tr(
+                                        "ভবিষ্যতে GitHub-এ নতুন ভার্সন দিলে নোটিফিকেশন পেতে অনুমতি দিন।",
+                                        "Allow notifications to be alerted whenever a new GitHub update is pushed."
+                                    )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -238,16 +282,19 @@ fun SyncAndProfileSheet(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.testTag("enable_update_notifications_button")
                         ) {
-                            Text("চালু করুন")
+                            Text(tr("চালু করুন", "Enable"))
                         }
                     }
                 }
             }
 
             // GitHub Repository + Raw JSON Config
-            Text("GitHub রিপোজিটরি ও অটো-সিঙ্ক", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(tr("GitHub রিপোজিটরি ও অটো-সিঙ্ক", "GitHub Repository & Auto-Sync"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                text = "আপনার GitHub রিপোজিটরি (যেমন: username/NetViva-Pro) দিলে নতুন APK রিলিজ এবং নতুন প্রশ্ন — দুইটিরই আপডেট নটিফিকেশন স্বয়ংক্রিয়ভাবে পাবেন।",
+                text = tr(
+                    "আপনার GitHub রিপোজিটরি (যেমন: username/NetViva-Pro) দিলে নতুন APK রিলিজ এবং নতুন প্রশ্ন — দুইটিরই আপডেট নটিফিকেশন স্বয়ংক্রিয়ভাবে পাবেন।",
+                    "Enter your GitHub repository (e.g., username/NetViva-Pro) to receive automatic notifications for both new APK releases and new question packs."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -269,7 +316,7 @@ fun SyncAndProfileSheet(
                 onValueChange = { urlInput = it },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                label = { Text("ঐচ্ছিক Raw JSON URL (ফাঁকা রাখলে repo থেকে নেবে)") },
+                label = { Text(tr("ঐচ্ছিক Raw JSON URL (ফাঁকা রাখলে repo থেকে নেবে)", "Optional Raw JSON URL (auto-derived if empty)")) },
                 placeholder = { Text("https://raw.githubusercontent.com/<user>/<repo>/main/docs/questions_sync_template.json") },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -308,7 +355,13 @@ fun SyncAndProfileSheet(
             ) {
                 Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (syncState is SyncState.Syncing) "আপডেট যাচাই হচ্ছে..." else "GitHub আপডেট ও প্রশ্ন যাচাই করুন")
+                Text(
+                    if (syncState is SyncState.Syncing) {
+                        tr("আপডেট যাচাই হচ্ছে...", "Checking updates...")
+                    } else {
+                        tr("GitHub আপডেট ও প্রশ্ন যাচাই করুন", "Check GitHub Updates & Sync")
+                    }
+                )
             }
 
             Box(
@@ -319,9 +372,123 @@ fun SyncAndProfileSheet(
                     .padding(12.dp)
             ) {
                 Text(
-                    text = "GitHub-এ নতুন আপডেট পাঠানোর নিয়ম:\n১) প্রশ্ন আপডেট: docs/questions_sync_template.json ফাইলে version বাড়িয়ে GitHub-এ push করুন।\n২) অ্যাপ APK আপডেট: v1.0.1 ট্যাগ পুশ করুন — GitHub Actions স্বয়ংক্রিয়ভাবে APK বানিয়ে Releases-এ দেবে এবং ব্যবহারকারীর অ্যাপে নোটিফিকেশন যাবে।",
+                    text = tr(
+                        "GitHub-এ নতুন আপডেট পাঠানোর নিয়ম:\n১) প্রশ্ন আপডেট: docs/questions_sync_template.json ফাইলে version বাড়িয়ে GitHub-এ push করুন — কোনো রি-ইনস্টল ছাড়াই লগইন স্ক্রিনে আপডেট বাটন আসবে।\n২) অ্যাপ APK আপডেট: v1.0.1 ট্যাগ পুশ করলে GitHub Actions নতুন APK বানাবে ও ব্যবহারকারীর অ্যাপ ও Gmail-এ নোটিফিকেশন পাঠাবে।",
+                        "How to push updates via GitHub:\n1) Question/Content OTA: Bump version in docs/questions_sync_template.json and push — Login screen prompts Update with zero reinstall.\n2) App APK Release: Push tag v1.0.1 — GitHub Actions builds the APK and notifies users in-app & via Gmail."
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoCodeFamily)
                 )
+            }
+
+            HorizontalDivider()
+
+            // Share Install Link to Multiple Users via Gmail / Email BCC
+            val validSlug = remember(repoInput) { syncHelper.normalizeRepoSlug(repoInput).getOrNull() }
+            val installUrl = validSlug?.let { syncHelper.releasesPageUrlForRepo(it) }.orEmpty()
+
+            Text(tr("একাধিক ইউজারকে ইনস্টল লিংক ইমেইল করুন", "Email Install Link to Multiple Users"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                text = tr(
+                    "নিচে একাধিক ইউজারের Gmail ঠিকানা কমা (,) দিয়ে লিখুন এবং এক ক্লিকে সবার কাছে APK ইনস্টল লিংক পাঠান (গোপনীয়তার জন্য BCC-তে যাবে)।",
+                    "Enter user Gmail addresses separated by commas (,) and send the APK install link via BCC in one tap."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = inviteEmailsInput,
+                onValueChange = { inviteEmailsInput = it },
+                shape = RoundedCornerShape(12.dp),
+                label = { Text(tr("ইউজারের Gmail তালিকা (কমা দিয়ে)", "User Gmail list (comma-separated)")) },
+                placeholder = { Text("student1@gmail.com, student2@gmail.com") },
+                minLines = 2,
+                maxLines = 3,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("invite_emails_input")
+            )
+
+            shareFeedbackBn?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = EmeraldSuccess
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        if (installUrl.isBlank()) {
+                            shareFeedbackBn = tr(lang, "আগে উপরে আপনার GitHub Repo (username/repo) দিন।", "Please enter your GitHub Repo (username/repo) above first.")
+                            return@OutlinedButton
+                        }
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("NetViva Pro Install Link", installUrl))
+                        shareFeedbackBn = tr(lang, "ইনস্টল লিংক কপি হয়েছে!", "Install link copied!")
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("copy_install_link_button")
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(tr("লিংক কপি", "Copy Link"))
+                }
+
+                Button(
+                    onClick = {
+                        if (installUrl.isBlank()) {
+                            shareFeedbackBn = tr(lang, "আগে উপরে আপনার GitHub Repo (username/repo) দিন।", "Please enter your GitHub Repo (username/repo) above first.")
+                            return@Button
+                        }
+                        val recipients = inviteEmailsInput
+                            .split(",", ";", "\n", " ")
+                            .map { it.trim() }
+                            .filter { it.contains("@") && it.contains(".") }
+                            .distinct()
+                            .toTypedArray()
+
+                        val emailBody = buildString {
+                            appendLine("আসসালামু আলাইকুম / Hello,")
+                            appendLine()
+                            appendLine("NetViva Pro (Networking Viva & Interview Prep) অ্যাপটি আপনার Android ফোনে ইনস্টল করতে নিচের লিংকে ক্লিক করে সর্বশেষ .apk ফাইলটি ডাউনলোড করুন / Download the latest APK:")
+                            appendLine(installUrl)
+                            appendLine()
+                            appendLine("ইনস্টল নিয়ম / Install steps:")
+                            appendLine("1) Download NetVivaPro-*.apk from Releases.")
+                            appendLine("2) Tap the file & allow 'Install unknown apps'.")
+                            appendLine("3) Sign in with Google to sync your progress.")
+                        }
+
+                        val intent = Intent(Intent.ACTION_SENDTO).apply {
+                            data = Uri.parse("mailto:")
+                            if (recipients.isNotEmpty()) {
+                                putExtra(Intent.EXTRA_BCC, recipients)
+                            }
+                            putExtra(Intent.EXTRA_SUBJECT, tr(lang, "NetViva Pro অ্যাপ ডাউনলোড ও ইনস্টল লিংক", "NetViva Pro Android App Download & Install Link"))
+                            putExtra(Intent.EXTRA_TEXT, emailBody)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(intent, tr(lang, "ইমেইল পাঠান", "Send Email")))
+                        }.onFailure {
+                            shareFeedbackBn = tr(lang, "ফোনে ইমেইল অ্যাপ খুঁজে পাওয়া যায়নি।", "No email app found on this device.")
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("send_install_email_button")
+                ) {
+                    Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(tr("Gmail-এ পাঠান", "Send via Gmail"))
+                }
             }
 
             HorizontalDivider()
@@ -337,7 +504,7 @@ fun SyncAndProfileSheet(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Gmail অ্যাকাউন্ট থেকে লগআউট করুন")
+                Text(tr("Gmail অ্যাকাউন্ট থেকে লগআউট করুন", "Sign out from Google account"))
             }
 
             Spacer(modifier = Modifier.height(16.dp))

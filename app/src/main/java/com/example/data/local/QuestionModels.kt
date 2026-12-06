@@ -4,17 +4,26 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-enum class NetTopic(val key: String, val labelBn: String, val shortEn: String) {
-    PHYSICAL("PHYSICAL", "ফিজিক্যাল মিডিয়া ও কেবল", "Physical"),
-    OSI("OSI", "OSI ও নেটওয়ার্ক লেয়ার", "OSI Model"),
-    TCP_IP("TCP_IP", "TCP/IP ও ট্রান্সপোর্ট", "TCP/IP"),
-    SUBNETTING("SUBNETTING", "সাবনেটিং ও IP অ্যাড্রেসিং", "Subnetting"),
-    ROUTING("ROUTING", "রাউটিং প্রোটোকল", "Routing"),
-    SWITCHING("SWITCHING", "সুইচিং, VLAN ও STP", "Switching"),
-    PROTOCOLS("PROTOCOLS", "DNS, DHCP, NAT ও ARP", "Protocols"),
-    SECURITY("SECURITY", "নেটওয়ার্ক সিকিউরিটি ও VPN", "Security"),
-    CLOUD_SDN("CLOUD_SDN", "ওয়্যারলেস, SDN ও ক্লাউড", "Wireless/SDN"),
-    CLI_TOOLS("CLI_TOOLS", "ট্রাবলশুটিং ও CLI কমান্ড", "CLI & Tools");
+import com.example.ui.theme.AppLanguage
+
+enum class NetTopic(
+    val key: String,
+    val labelBn: String,
+    val shortEn: String,
+    val labelEn: String = shortEn
+) {
+    PHYSICAL("PHYSICAL", "ফিজিক্যাল মিডিয়া ও কেবল", "Physical", "Physical Media & Cabling"),
+    OSI("OSI", "OSI ও নেটওয়ার্ক লেয়ার", "OSI Model", "OSI & Network Layers"),
+    TCP_IP("TCP_IP", "TCP/IP ও ট্রান্সপোর্ট", "TCP/IP", "TCP/IP & Transport"),
+    SUBNETTING("SUBNETTING", "সাবনেটিং ও IP অ্যাড্রেসিং", "Subnetting", "Subnetting & IP Addressing"),
+    ROUTING("ROUTING", "রাউটিং প্রোটোকল", "Routing", "Routing Protocols"),
+    SWITCHING("SWITCHING", "সুইচিং, VLAN ও STP", "Switching", "Switching, VLAN & STP"),
+    PROTOCOLS("PROTOCOLS", "DNS, DHCP, NAT ও ARP", "Protocols", "DNS, DHCP, NAT & ARP"),
+    SECURITY("SECURITY", "নেটওয়ার্ক সিকিউরিটি ও VPN", "Security", "Network Security & VPN"),
+    CLOUD_SDN("CLOUD_SDN", "ওয়্যারলেস, SDN ও ক্লাউড", "Wireless/SDN", "Wireless, SDN & Cloud"),
+    CLI_TOOLS("CLI_TOOLS", "ট্রাবলশুটিং ও CLI কমান্ড", "CLI & Tools", "Troubleshooting & CLI");
+
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else labelBn
 
     companion object {
         fun fromKey(key: String): NetTopic =
@@ -22,11 +31,13 @@ enum class NetTopic(val key: String, val labelBn: String, val shortEn: String) {
     }
 }
 
-enum class QuestionType(val key: String, val labelBn: String) {
-    MCQ("MCQ", "MCQ কুইজ"),
-    WRITTEN("WRITTEN", "লিখিত (Written)"),
-    VIVA("VIVA", "ভাইভা (Viva)"),
-    CALCULATION("CALCULATION", "ক্যালকুলেশন");
+enum class QuestionType(val key: String, val labelBn: String, val labelEn: String) {
+    MCQ("MCQ", "MCQ কুইজ", "MCQ Quiz"),
+    WRITTEN("WRITTEN", "লিখিত (Written)", "Written"),
+    VIVA("VIVA", "ভাইভা (Viva)", "Viva"),
+    CALCULATION("CALCULATION", "ক্যালকুলেশন", "Calculation");
+
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else labelBn
 
     companion object {
         fun fromKey(key: String): QuestionType = when (key.uppercase()) {
@@ -39,10 +50,12 @@ enum class QuestionType(val key: String, val labelBn: String) {
     }
 }
 
-enum class Difficulty(val key: String, val labelBn: String) {
-    EASY("EASY", "সহজ"),
-    MEDIUM("MEDIUM", "মাঝারি"),
-    HARD("HARD", "কঠিন");
+enum class Difficulty(val key: String, val labelBn: String, val labelEn: String) {
+    EASY("EASY", "সহজ", "Easy"),
+    MEDIUM("MEDIUM", "মাঝারি", "Medium"),
+    HARD("HARD", "কঠিন", "Hard");
+
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else labelBn
 
     companion object {
         fun fromKey(key: String): Difficulty =

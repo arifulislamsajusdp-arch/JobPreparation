@@ -58,7 +58,9 @@ import com.example.ui.theme.BrightCyan
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.MonoCodeFamily
+import com.example.ui.theme.tr
 import com.example.ui.viewmodel.ExamMode
 import com.example.ui.viewmodel.UiState
 import java.text.SimpleDateFormat
@@ -130,18 +132,21 @@ private fun EmptyReportState(onStartExamClick: () -> Unit) {
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_empty_state),
-                contentDescription = "কোনো এক্সাম রিপোর্ট নেই",
+                contentDescription = tr("কোনো এক্সাম রিপোর্ট নেই", "No exam reports"),
                 modifier = Modifier
                     .size(160.dp)
                     .clip(RoundedCornerShape(26.dp))
             )
             Text(
-                text = "এখনো কোনো এক্সাম রিপোর্ট নেই",
+                text = tr("এখনো কোনো এক্সাম রিপোর্ট নেই", "No Exam Reports Yet"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "টাইমড এক্সাম দিলে এখানে আপনার বিস্তারিত স্কোর ট্রেন্ড ও টপিক-ভিত্তিক অ্যানালাইসিস চার্ট দেখাবে।",
+                text = tr(
+                    "টাইমড এক্সাম দিলে এখানে আপনার বিস্তারিত স্কোর ট্রেন্ড ও টপিক-ভিত্তিক অ্যানালাইসিস চার্ট দেখাবে।",
+                    "Take a timed exam to see your score trend and topic-wise mastery charts here."
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -151,7 +156,7 @@ private fun EmptyReportState(onStartExamClick: () -> Unit) {
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.testTag("empty_report_start_exam_button")
             ) {
-                Text("প্রথম এক্সাম দিন")
+                Text(tr("প্রথম এক্সাম দিন", "Take First Exam"))
             }
         }
     }
@@ -162,6 +167,7 @@ private fun ReportDashboardContent(
     attempts: List<ExamAttempt>,
     studentLevel: StudentSkillLevel
 ) {
+    val lang = LocalAppLanguage.current
     val totalExams = attempts.size
     val avgScore = attempts.map { it.scorePercent.toInt() }.average().toInt()
     val bestScore = attempts.maxOf { it.scorePercent.toInt() }
@@ -207,20 +213,23 @@ private fun ReportDashboardContent(
                     ) {
                         Column {
                             Text(
-                                text = "আপনার বর্তমান লেভেল: Level ${studentLevel.levelNumber}",
+                                text = tr(
+                                    "আপনার বর্তমান লেভেল: Level ${studentLevel.levelNumber}",
+                                    "Current Level: Level ${studentLevel.levelNumber}"
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${studentLevel.titleBn} (${studentLevel.titleEn})",
+                                text = "${studentLevel.title(lang)} (${studentLevel.titleEn})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Icon(
                             imageVector = Icons.Rounded.EmojiEvents,
-                            contentDescription = "লেভেল ব্যাজ",
+                            contentDescription = tr("লেভেল ব্যাজ", "Level badge"),
                             tint = EmeraldSuccess,
                             modifier = Modifier.size(34.dp)
                         )
@@ -233,7 +242,7 @@ private fun ReportDashboardContent(
                             .clip(RoundedCornerShape(4.dp))
                     )
                     Text(
-                        text = studentLevel.nextLevelHintBn,
+                        text = studentLevel.nextLevelHint(lang),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -248,21 +257,21 @@ private fun ReportDashboardContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ReportKpiCard(
-                    label = "মোট এক্সাম",
+                    label = tr("মোট এক্সাম", "Total Exams"),
                     value = "$totalExams",
                     icon = Icons.Rounded.Assessment,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 ReportKpiCard(
-                    label = "গড় স্কোর",
+                    label = tr("গড় স্কোর", "Avg Score"),
                     value = "$avgScore%",
                     icon = Icons.Rounded.CheckCircle,
                     color = CyanAccent,
                     modifier = Modifier.weight(1f)
                 )
                 ReportKpiCard(
-                    label = "সেরা স্কোর",
+                    label = tr("সেরা স্কোর", "Best Score"),
                     value = "$bestScore%",
                     icon = Icons.Rounded.EmojiEvents,
                     color = EmeraldSuccess,
@@ -284,12 +293,15 @@ private fun ReportDashboardContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "স্কোর পারফরম্যান্স ট্রেন্ড চার্ট",
+                        text = tr("স্কোর পারফরম্যান্স ট্রেন্ড চার্ট", "Score Performance Trend"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "সাম্প্রতিক পরীক্ষাগুলোর ধারাবাহিক ফলাফল (সঠিক: $totalCorrect/$totalQuestions)",
+                        text = tr(
+                            "সাম্প্রতিক পরীক্ষাগুলোর ধারাবাহিক ফলাফল (সঠিক: $totalCorrect/$totalQuestions)",
+                            "Recent exam score trajectory (Correct: $totalCorrect/$totalQuestions)"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -318,7 +330,7 @@ private fun ReportDashboardContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "টপিক-ভিত্তিক দক্ষতা অ্যানালাইসিস",
+                            text = tr("টপিক-ভিত্তিক দক্ষতা অ্যানালাইসিস", "Topic-Wise Mastery Analysis"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -368,7 +380,7 @@ private fun ReportDashboardContent(
         // Exam History List
         item {
             Text(
-                text = "পূর্ববর্তী এক্সাম ইতিহাস",
+                text = tr("পূর্ববর্তী এক্সাম ইতিহাস", "Exam History"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -377,7 +389,7 @@ private fun ReportDashboardContent(
         items(attempts, key = { it.id }) { attempt ->
             val dateText = attempt.completedAt?.toDate()?.let { date ->
                 SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(date)
-            } ?: "সদ্য সম্পন্ন"
+            } ?: tr("সদ্য সম্পন্ন", "Just completed")
 
             val scoreColor = when {
                 attempt.scorePercent >= 80 -> EmeraldSuccess
@@ -402,11 +414,11 @@ private fun ReportDashboardContent(
                         modifier = Modifier.weight(1f)
                     ) {
                         val topicLabel = if (attempt.topicFilter == "ALL") {
-                            "মিক্সড টপিক এক্সাম"
+                            tr("মিক্সড টপিক এক্সাম", "Mixed Topic Exam")
                         } else {
-                            NetTopic.fromKey(attempt.topicFilter).labelBn
+                            NetTopic.fromKey(attempt.topicFilter).label(lang)
                         }
-                        val modeLabel = ExamMode.fromKey(attempt.examMode).shortBn
+                        val modeLabel = ExamMode.fromKey(attempt.examMode).short(lang)
                         Text(
                             text = "$topicLabel ($modeLabel)",
                             style = MaterialTheme.typography.titleSmall,
@@ -417,7 +429,10 @@ private fun ReportDashboardContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${attempt.correctCount}/${attempt.totalQuestions} সঠিক",
+                                text = tr(
+                                    "${attempt.correctCount}/${attempt.totalQuestions} সঠিক",
+                                    "${attempt.correctCount}/${attempt.totalQuestions} correct"
+                                ),
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,6 +1,7 @@
 package com.example.domain
 
 import com.example.data.remote.ExamAttempt
+import com.example.ui.theme.AppLanguage
 
 data class StudentSkillLevel(
     val levelNumber: Int,
@@ -9,8 +10,13 @@ data class StudentSkillLevel(
     val avgScore: Int,
     val totalExams: Int,
     val progressToNext: Float,
-    val nextLevelHintBn: String
-)
+    val nextLevelHintBn: String,
+    val nextLevelHintEn: String = ""
+) {
+    fun title(lang: AppLanguage): String = if (lang == AppLanguage.EN) titleEn else titleBn
+    fun nextLevelHint(lang: AppLanguage): String =
+        if (lang == AppLanguage.EN && nextLevelHintEn.isNotBlank()) nextLevelHintEn else nextLevelHintBn
+}
 
 object SkillLevelCalculator {
 
@@ -23,7 +29,8 @@ object SkillLevelCalculator {
                 avgScore = 0,
                 totalExams = 0,
                 progressToNext = 0.05f,
-                nextLevelHintBn = "প্রথম এক্সাম দিলে আপনার লেভেল আনলক হবে"
+                nextLevelHintBn = "প্রথম এক্সাম দিলে আপনার লেভেল আনলক হবে",
+                nextLevelHintEn = "Complete your first exam to unlock progress"
             )
         }
         val avg = attempts.map { it.scorePercent.toInt() }.average().toInt().coerceIn(0, 100)
@@ -40,7 +47,8 @@ object SkillLevelCalculator {
                 avgScore = score,
                 totalExams = totalExams,
                 progressToNext = 1f,
-                nextLevelHintBn = "সর্বোচ্চ লেভেল অর্জন করেছেন!"
+                nextLevelHintBn = "সর্বোচ্চ লেভেল অর্জন করেছেন!",
+                nextLevelHintEn = "Highest level achieved!"
             )
             score >= 75 -> StudentSkillLevel(
                 levelNumber = 4,
@@ -49,7 +57,8 @@ object SkillLevelCalculator {
                 avgScore = score,
                 totalExams = totalExams,
                 progressToNext = ((score - 75) / 15f).coerceIn(0.1f, 0.99f),
-                nextLevelHintBn = "Level 5 পেতে ৯০%+ গড় স্কোর প্রয়োজন"
+                nextLevelHintBn = "Level 5 পেতে ৯০%+ গড় স্কোর প্রয়োজন",
+                nextLevelHintEn = "90%+ average score needed for Level 5"
             )
             score >= 60 -> StudentSkillLevel(
                 levelNumber = 3,
@@ -58,7 +67,8 @@ object SkillLevelCalculator {
                 avgScore = score,
                 totalExams = totalExams,
                 progressToNext = ((score - 60) / 15f).coerceIn(0.1f, 0.99f),
-                nextLevelHintBn = "Level 4 পেতে ৭৫%+ গড় স্কোর প্রয়োজন"
+                nextLevelHintBn = "Level 4 পেতে ৭৫%+ গড় স্কোর প্রয়োজন",
+                nextLevelHintEn = "75%+ average score needed for Level 4"
             )
             score >= 40 -> StudentSkillLevel(
                 levelNumber = 2,
@@ -67,7 +77,8 @@ object SkillLevelCalculator {
                 avgScore = score,
                 totalExams = totalExams,
                 progressToNext = ((score - 40) / 20f).coerceIn(0.1f, 0.99f),
-                nextLevelHintBn = "Level 3 পেতে ৬০%+ গড় স্কোর প্রয়োজন"
+                nextLevelHintBn = "Level 3 পেতে ৬০%+ গড় স্কোর প্রয়োজন",
+                nextLevelHintEn = "60%+ average score needed for Level 3"
             )
             else -> StudentSkillLevel(
                 levelNumber = 1,
@@ -76,18 +87,19 @@ object SkillLevelCalculator {
                 avgScore = score,
                 totalExams = totalExams,
                 progressToNext = (score / 40f).coerceIn(0.08f, 0.99f),
-                nextLevelHintBn = "Level 2 পেতে ৪০%+ গড় স্কোর প্রয়োজন"
+                nextLevelHintBn = "Level 2 পেতে ৪০%+ গড় স্কোর প্রয়োজন",
+                nextLevelHintEn = "40%+ average score needed for Level 2"
             )
         }
     }
 
-    fun gradeLabel(scorePercent: Int): String = when {
-        scorePercent >= 90 -> "A+ (অসাধারণ)"
-        scorePercent >= 80 -> "A (চমৎকার)"
-        scorePercent >= 70 -> "B+ (ভালো)"
-        scorePercent >= 60 -> "B (সন্তোষজনক)"
-        scorePercent >= 40 -> "C (চলনসই)"
-        else -> "আরও চর্চা প্রয়োজন"
+    fun gradeLabel(scorePercent: Int, lang: AppLanguage = AppLanguage.BN): String = when {
+        scorePercent >= 90 -> if (lang == AppLanguage.EN) "A+ (Outstanding)" else "A+ (অসাধারণ)"
+        scorePercent >= 80 -> if (lang == AppLanguage.EN) "A (Excellent)" else "A (চমৎকার)"
+        scorePercent >= 70 -> if (lang == AppLanguage.EN) "B+ (Good)" else "B+ (ভালো)"
+        scorePercent >= 60 -> if (lang == AppLanguage.EN) "B (Satisfactory)" else "B (সন্তোষজনক)"
+        scorePercent >= 40 -> if (lang == AppLanguage.EN) "C (Pass)" else "C (চলনসই)"
+        else -> if (lang == AppLanguage.EN) "Needs More Practice" else "আরও চর্চা প্রয়োজন"
     }
 
     fun evaluateWrittenAnswer(userAnswer: String, keywords: List<String>, officialAnswer: String): Boolean {

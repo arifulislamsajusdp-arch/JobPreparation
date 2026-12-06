@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,12 +45,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.BrightCyan
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepBluePrimary
 import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.DisplaySansFamily
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.tr
 import com.example.ui.viewmodel.SyncState
 
 @Composable
@@ -58,9 +61,11 @@ fun UserHeaderBar(
     email: String,
     photoUrl: String?,
     themeMode: ThemeMode,
+    appLanguage: AppLanguage,
     syncState: SyncState,
     hasUpdateNotification: Boolean = false,
     onToggleTheme: () -> Unit,
+    onToggleLanguage: () -> Unit,
     onOpenSyncAndProfile: () -> Unit
 ) {
     val initials = rememberInitials(displayName, email)
@@ -175,11 +180,40 @@ fun UserHeaderBar(
                     }
                 }
 
-                // Right: Sync & Theme Controls
+                // Right: Language, Sync & Theme Controls
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BrightCyan.copy(alpha = 0.18f),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onToggleLanguage)
+                            .testTag("header_language_toggle_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = tr("ভাষা পরিবর্তন (বাংলা/English)", "Switch language (Bangla/English)"),
+                                tint = BrightCyan,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (appLanguage == AppLanguage.BN) "EN" else "বাং",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = onOpenSyncAndProfile,
                         modifier = Modifier
@@ -207,14 +241,14 @@ fun UserHeaderBar(
                                 is SyncState.Success -> {
                                     Icon(
                                         imageVector = Icons.Rounded.CloudDone,
-                                        contentDescription = "GitHub সিঙ্ক সফল",
+                                        contentDescription = tr("GitHub সিঙ্ক সফল", "GitHub Sync Successful"),
                                         tint = BrightCyan
                                     )
                                 }
                                 else -> {
                                     Icon(
                                         imageVector = Icons.Rounded.CloudSync,
-                                        contentDescription = "GitHub অটো-সিঙ্ক ও প্রোফাইল সেটিংস",
+                                        contentDescription = tr("GitHub অটো-সিঙ্ক ও প্রোফাইল সেটিংস", "GitHub Sync & Profile Settings"),
                                         tint = Color.White
                                     )
                                 }
@@ -231,7 +265,7 @@ fun UserHeaderBar(
                         val isDarkIcon = themeMode != ThemeMode.DARK
                         Icon(
                             imageVector = if (isDarkIcon) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            contentDescription = "লাইট বা ডার্ক থিম পরিবর্তন",
+                            contentDescription = tr("লাইট বা ডার্ক থিম পরিবর্তন", "Toggle Light/Dark theme"),
                             tint = BrightCyan
                         )
                     }

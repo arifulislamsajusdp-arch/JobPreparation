@@ -28,6 +28,7 @@ import com.example.domain.SkillLevelCalculator
 import com.example.domain.StudentSkillLevel
 import com.example.domain.SubnetCalculator
 import com.example.domain.SubnetResult
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -77,11 +78,20 @@ enum class ExamStage {
     RESULT
 }
 
-enum class ExamMode(val key: String, val labelBn: String, val shortBn: String) {
-    MIXED("MIXED", "সব ধরন (Mixed)", "Mixed"),
-    MCQ("MCQ", "MCQ কুইজ", "MCQ"),
-    WRITTEN("WRITTEN", "লিখিত ও ক্যালকুলেশন", "Written"),
-    VIVA("VIVA", "ভাইভা (Viva)", "Viva");
+enum class ExamMode(
+    val key: String,
+    val labelBn: String,
+    val shortBn: String,
+    val labelEn: String,
+    val shortEn: String = shortBn
+) {
+    MIXED("MIXED", "সব ধরন (Mixed)", "Mixed", "All Types (Mixed)", "Mixed"),
+    MCQ("MCQ", "MCQ কুইজ", "MCQ", "MCQ Quiz", "MCQ"),
+    WRITTEN("WRITTEN", "লিখিত ও ক্যালকুলেশন", "Written", "Written & Calculation", "Written"),
+    VIVA("VIVA", "ভাইভা (Viva)", "Viva", "Viva Questions", "Viva");
+
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else labelBn
+    fun short(lang: AppLanguage): String = if (lang == AppLanguage.EN) shortEn else shortBn
 
     companion object {
         fun fromKey(key: String): ExamMode =
@@ -199,9 +209,12 @@ class NetVivaViewModel(
     private var saveReviewJob: Job? = null
     private var lastSavedAttemptId: String? = null
 
-    // Theme & GitHub Update Config
+    // Theme, Language & GitHub Update Config
     val themeMode: StateFlow<ThemeMode> = themePrefs.themeModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), ThemeMode.SYSTEM)
+
+    val appLanguage: StateFlow<AppLanguage> = themePrefs.appLanguageFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AppLanguage.BN)
 
     val githubSyncUrl: StateFlow<String> = themePrefs.githubUrlFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), "")
@@ -454,6 +467,16 @@ class NetVivaViewModel(
             themePrefs.setThemeMode(mode)
             userRepo.updateThemePreference(currentUserId, mode.name)
         }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            themePrefs.setAppLanguage(language)
+        }
+    }
+
+    fun toggleAppLanguage() {
+        setAppLanguage(appLanguage.value.toggled())
     }
 
     fun syncFromGitHub(rawUrl: String, silent: Boolean = false) {

@@ -67,6 +67,8 @@ import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepBluePrimary
 import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.tr
 
 @Composable
 fun DashboardScreen(
@@ -82,9 +84,11 @@ fun DashboardScreen(
     onOpenSubnetLab: () -> Unit,
     onOpenReports: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     val countMap = topicCounts.associate { it.topic to it.count }
     val avgScore = if (examAttempts.isEmpty()) 0 else examAttempts.map { it.scorePercent.toInt() }.average().toInt()
-    val firstName = displayName.substringBefore(" ").ifBlank { "শিক্ষার্থী" }
+    val fallbackName = tr("শিক্ষার্থী", "Learner")
+    val firstName = displayName.substringBefore(" ").ifBlank { fallbackName }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -107,7 +111,7 @@ fun DashboardScreen(
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Image(
                             painter = painterResource(id = R.drawable.img_auth_hero),
-                            contentDescription = "ড্যাশবোর্ড নেটওয়ার্ক ব্যানার",
+                            contentDescription = tr("ড্যাশবোর্ড নেটওয়ার্ক ব্যানার", "Dashboard network banner"),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(176.dp),
@@ -133,13 +137,16 @@ fun DashboardScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "স্বাগতম, $firstName!",
+                                text = tr("স্বাগতম, $firstName!", "Welcome, $firstName!"),
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = BrightCyan,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "আজকের নেটওয়ার্কিং ভাইভা ও ইন্টারভিউ প্রস্তুতি শুরু করুন—সাবনেটিং, রাউটিং ও টাইমড এক্সাম একসাথে।",
+                                text = tr(
+                                    "আজকের নেটওয়ার্কিং ভাইভা ও ইন্টারভিউ প্রস্তুতি শুরু করুন—সাবনেটিং, রাউটিং ও টাইমড এক্সাম একসাথে।",
+                                    "Start today's networking viva & interview prep—subnetting, routing & timed exams in one place."
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.92f),
                                 maxLines = 2,
@@ -160,11 +167,11 @@ fun DashboardScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "এক্সাম শুরু",
+                                        contentDescription = tr("এক্সাম শুরু", "Start Exam"),
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("টাইমড এক্সাম", fontWeight = FontWeight.Bold)
+                                    Text(tr("টাইমড এক্সাম", "Timed Exam"), fontWeight = FontWeight.Bold)
                                 }
                                 FilledTonalButton(
                                     onClick = onOpenSubnetLab,
@@ -173,11 +180,11 @@ fun DashboardScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Calculate,
-                                        contentDescription = "সাবনেট ল্যাব",
+                                        contentDescription = tr("সাবনেট ল্যাব", "Subnet Lab"),
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("সাবনেট ল্যাব")
+                                    Text(tr("সাবনেট ল্যাব", "Subnet Lab"))
                                 }
                             }
                         }
@@ -192,7 +199,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     DashboardStatCard(
-                        title = "মোট প্রশ্ন",
+                        title = tr("মোট প্রশ্ন", "Total Questions"),
                         value = "$totalQuestions+",
                         icon = Icons.Rounded.Hub,
                         accent = MaterialTheme.colorScheme.primary,
@@ -201,7 +208,7 @@ fun DashboardScreen(
                             .clickable { onOpenTopicQuestions("ALL") }
                     )
                     DashboardStatCard(
-                        title = "বুকমার্ক",
+                        title = tr("বুকমার্ক", "Bookmarks"),
                         value = "$bookmarkCount",
                         icon = Icons.Rounded.Bookmark,
                         accent = CyanAccent,
@@ -210,7 +217,7 @@ fun DashboardScreen(
                             .clickable { onOpenTopicQuestions("ALL") }
                     )
                     DashboardStatCard(
-                        title = "গড় স্কোর",
+                        title = tr("গড় স্কোর", "Avg Score"),
                         value = if (examAttempts.isEmpty()) "—" else "$avgScore%",
                         icon = Icons.AutoMirrored.Rounded.TrendingUp,
                         accent = EmeraldSuccess,
@@ -254,19 +261,22 @@ fun DashboardScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.EmojiEvents,
-                                            contentDescription = "স্কিল লেভেল",
+                                            contentDescription = tr("স্কিল লেভেল", "Skill Level"),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
                                 Column {
                                     Text(
-                                        text = "Level ${studentLevel.levelNumber}: ${studentLevel.titleBn}",
+                                        text = "Level ${studentLevel.levelNumber}: ${studentLevel.title(lang)}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${studentLevel.titleEn} • ${studentLevel.totalExams}টি এক্সাম • দেওয়া হয়েছে: ${attemptedCount}টি",
+                                        text = tr(
+                                            "${studentLevel.titleEn} • ${studentLevel.totalExams}টি এক্সাম • দেওয়া হয়েছে: ${attemptedCount}টি",
+                                            "${studentLevel.totalExams} exams • Attempted: $attemptedCount"
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.secondary
                                     )
@@ -293,7 +303,7 @@ fun DashboardScreen(
                                 .clip(RoundedCornerShape(4.dp))
                         )
                         Text(
-                            text = studentLevel.nextLevelHintBn,
+                            text = studentLevel.nextLevelHint(lang),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -310,12 +320,12 @@ fun DashboardScreen(
                 ) {
                     Column {
                         Text(
-                            text = "টপিক অনুযায়ী পড়াশোনা",
+                            text = tr("টপিক অনুযায়ী পড়াশোনা", "Study by Topic"),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "বেসিক থেকে অ্যাডভান্সড নেটওয়ার্কিং মডিউল",
+                            text = tr("বেসিক থেকে অ্যাডভান্সড নেটওয়ার্কিং মডিউল", "Basic to advanced networking modules"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -325,11 +335,11 @@ fun DashboardScreen(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.testTag("dashboard_view_all_questions_button")
                     ) {
-                        Text("সব প্রশ্ন")
+                        Text(tr("সব প্রশ্ন", "All Questions"))
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "সব প্রশ্ন দেখুন",
+                            contentDescription = tr("সব প্রশ্ন দেখুন", "View all questions"),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -418,6 +428,7 @@ private fun TopicGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = LocalAppLanguage.current
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -443,7 +454,7 @@ private fun TopicGridCard(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = topic.labelBn,
+                            contentDescription = topic.label(lang),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -454,14 +465,14 @@ private fun TopicGridCard(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = "$questionCount প্রশ্ন",
+                        text = tr("$questionCount প্রশ্ন", "$questionCount Qs"),
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
             Text(
-                text = topic.labelBn,
+                text = topic.label(lang),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,

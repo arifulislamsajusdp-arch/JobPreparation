@@ -60,7 +60,9 @@ import com.example.data.local.NetTopic
 import com.example.data.local.QuestionEntity
 import com.example.data.local.QuestionType
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.MonoCodeFamily
+import com.example.ui.theme.tr
 
 @Composable
 fun QuestionBankScreen(
@@ -83,6 +85,7 @@ fun QuestionBankScreen(
     onToggleBookmark: (QuestionEntity) -> Unit,
     onLoadMore: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -107,7 +110,7 @@ fun QuestionBankScreen(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Search,
-                            contentDescription = "সার্চ"
+                            contentDescription = tr("সার্চ", "Search")
                         )
                     },
                     trailingIcon = {
@@ -115,13 +118,18 @@ fun QuestionBankScreen(
                             IconButton(onClick = { onSearchChange("") }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Clear,
-                                    contentDescription = "সার্চ মুছুন"
+                                    contentDescription = tr("সার্চ মুছুন", "Clear search")
                                 )
                             }
                         }
                     },
                     placeholder = {
-                        Text("প্রশ্ন, IP, OSPF, সাবনেট বা কমান্ড খুঁজুন...")
+                        Text(
+                            tr(
+                                "প্রশ্ন, IP, OSPF, সাবনেট বা কমান্ড খুঁজুন...",
+                                "Search questions, IP, OSPF, subnet or CLI..."
+                            )
+                        )
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -138,7 +146,7 @@ fun QuestionBankScreen(
                     FilterChip(
                         selected = selectedTopic == "ALL",
                         onClick = { onSelectTopic("ALL") },
-                        label = { Text("সব টপিক") }
+                        label = { Text(tr("সব টপিক", "All Topics")) }
                     )
                     NetTopic.entries.forEach { topic ->
                         FilterChip(
@@ -161,7 +169,7 @@ fun QuestionBankScreen(
                         onClick = {
                             onSelectAttemptedFilter(if (attemptedFilter == "UNSEEN") "ALL" else "UNSEEN")
                         },
-                        label = { Text("নতুন (বাকি)") },
+                        label = { Text(tr("নতুন (বাকি)", "New (Unseen)")) },
                         modifier = Modifier.testTag("filter_unseen_chip")
                     )
                     FilterChip(
@@ -169,7 +177,7 @@ fun QuestionBankScreen(
                         onClick = {
                             onSelectAttemptedFilter(if (attemptedFilter == "ATTEMPTED") "ALL" else "ATTEMPTED")
                         },
-                        label = { Text("দেওয়া হয়েছে") },
+                        label = { Text(tr("দেওয়া হয়েছে", "Completed")) },
                         modifier = Modifier.testTag("filter_attempted_chip")
                     )
                     FilterChip(
@@ -182,19 +190,19 @@ fun QuestionBankScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("বুকমার্ক") },
+                        label = { Text(tr("বুকমার্ক", "Bookmarks")) },
                         modifier = Modifier.testTag("filter_bookmarked_chip")
                     )
                     FilterChip(
                         selected = selectedType == "ALL",
                         onClick = { onSelectType("ALL") },
-                        label = { Text("সব ধরন") }
+                        label = { Text(tr("সব ধরন", "All Types")) }
                     )
                     QuestionType.entries.forEach { qType ->
                         FilterChip(
                             selected = selectedType == qType.key,
                             onClick = { onSelectType(qType.key) },
-                            label = { Text(qType.labelBn) }
+                            label = { Text(qType.label(lang)) }
                         )
                     }
                     Difficulty.entries.forEach { diff ->
@@ -203,13 +211,16 @@ fun QuestionBankScreen(
                             onClick = {
                                 onSelectDifficulty(if (selectedDifficulty == diff.key) "ALL" else diff.key)
                             },
-                            label = { Text(diff.labelBn) }
+                            label = { Text(diff.label(lang)) }
                         )
                     }
                 }
 
                 Text(
-                    text = "ফলাফল: ${questions.size}টি দেখানো হচ্ছে (মোট মিল: $totalMatchedCount)",
+                    text = tr(
+                        "ফলাফল: ${questions.size}টি দেখানো হচ্ছে (মোট মিল: $totalMatchedCount)",
+                        "Showing ${questions.size} questions (Total matched: $totalMatchedCount)"
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -228,18 +239,21 @@ fun QuestionBankScreen(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_empty_state),
-                            contentDescription = "কোনো প্রশ্ন পাওয়া যায়নি",
+                            contentDescription = tr("কোনো প্রশ্ন পাওয়া যায়নি", "No questions found"),
                             modifier = Modifier
                                 .size(140.dp)
                                 .clip(RoundedCornerShape(24.dp))
                         )
                         Text(
-                            text = "এই ফিল্টারে কোনো প্রশ্ন পাওয়া যায়নি",
+                            text = tr("এই ফিল্টারে কোনো প্রশ্ন পাওয়া যায়নি", "No questions found for this filter"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "অন্য কীওয়ার্ড দিয়ে সার্চ করুন অথবা ফিল্টার রিসেট করুন।",
+                            text = tr(
+                                "অন্য কীওয়ার্ড দিয়ে সার্চ করুন অথবা ফিল্টার রিসেট করুন।",
+                                "Try searching another keyword or reset your filters."
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -271,7 +285,12 @@ fun QuestionBankScreen(
                                     .padding(vertical = 8.dp)
                                     .testTag("load_more_questions_button")
                             ) {
-                                Text("আরও প্রশ্ন লোড করুন (${totalMatchedCount - questions.size}টি বাকি)")
+                                Text(
+                                    tr(
+                                        "আরও প্রশ্ন লোড করুন (${totalMatchedCount - questions.size}টি বাকি)",
+                                        "Load More (${totalMatchedCount - questions.size} remaining)"
+                                    )
+                                )
                             }
                         }
                     }
@@ -288,6 +307,7 @@ private fun QuestionExpandableCard(
     isAttempted: Boolean,
     onToggleBookmark: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     var expanded by remember { mutableStateOf(false) }
     val topicObj = NetTopic.fromKey(question.topic)
     val qTypeObj = QuestionType.fromKey(question.questionType)
@@ -325,25 +345,25 @@ private fun QuestionExpandableCard(
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     TagBadge(
-                        text = qTypeObj.labelBn,
+                        text = qTypeObj.label(lang),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     TagBadge(
-                        text = diffObj.labelBn,
+                        text = diffObj.label(lang),
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (isAttempted) {
                         TagBadge(
-                            text = "দেওয়া হয়েছে",
+                            text = tr("দেওয়া হয়েছে", "Completed"),
                             containerColor = EmeraldSuccess.copy(alpha = 0.16f),
                             contentColor = EmeraldSuccess
                         )
                     }
                     if (isAutoGenerated) {
                         TagBadge(
-                            text = "অটো তৈরি",
+                            text = tr("অটো তৈরি", "Auto-Gen"),
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
@@ -358,7 +378,11 @@ private fun QuestionExpandableCard(
                 ) {
                     Icon(
                         imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                        contentDescription = if (isBookmarked) "বুকমার্ক সরান" else "বুকমার্ক করুন",
+                        contentDescription = if (isBookmarked) {
+                            tr("বুকমার্ক সরান", "Remove bookmark")
+                        } else {
+                            tr("বুকমার্ক করুন", "Bookmark")
+                        },
                         tint = if (isBookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -376,12 +400,16 @@ private fun QuestionExpandableCard(
             ) {
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "উত্তর লুকান" else "উত্তর দেখুন",
+                    contentDescription = if (expanded) tr("উত্তর লুকান", "Hide answer") else tr("উত্তর দেখুন", "Show answer"),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = if (expanded) "উত্তর ও ব্যাখ্যা লুকান" else "উত্তর ও ফর্মুলা দেখতে ট্যাপ করুন",
+                    text = if (expanded) {
+                        tr("উত্তর ও ব্যাখ্যা লুকান", "Hide answer & explanation")
+                    } else {
+                        tr("উত্তর ও ফর্মুলা দেখতে ট্যাপ করুন", "Tap to reveal answer & formula")
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -430,14 +458,14 @@ private fun QuestionExpandableCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.TipsAndUpdates,
-                                contentDescription = "ভাইভা টিপস",
+                                contentDescription = tr("ভাইভা টিপস", "Viva Tips"),
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier
                                     .padding(top = 2.dp)
                                     .size(18.dp)
                             )
                             Text(
-                                text = "ভাইভা টিপস: ${question.explanationBn}",
+                                text = tr("ভাইভা টিপস: ${question.explanationBn}", "Viva Tips: ${question.explanationBn}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

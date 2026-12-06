@@ -49,7 +49,9 @@ import com.example.data.local.FormulaEntity
 import com.example.data.local.NetTopic
 import com.example.domain.DelayResult
 import com.example.domain.SubnetResult
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.MonoCodeFamily
+import com.example.ui.theme.tr
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -86,11 +88,11 @@ fun FormulaLabScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("ক্যালকুলেটর ল্যাব") },
+                    text = { Text(tr("ক্যালকুলেটর ল্যাব", "Calculator Lab")) },
                     icon = {
                         Icon(
                             imageVector = Icons.Rounded.Calculate,
-                            contentDescription = "সাবনেটিং ও ডিলে ক্যালকুলেটর"
+                            contentDescription = tr("সাবনেটিং ও ডিলে ক্যালকুলেটর", "Subnetting & Delay Calculator")
                         )
                     },
                     modifier = Modifier.testTag("tab_subnet_calculator")
@@ -98,11 +100,11 @@ fun FormulaLabScreen(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("ফর্মুলা ও CLI") },
+                    text = { Text(tr("ফর্মুলা ও CLI", "Formulas & CLI")) },
                     icon = {
                         Icon(
                             imageVector = Icons.Rounded.Functions,
-                            contentDescription = "ফর্মুলা শিট"
+                            contentDescription = tr("ফর্মুলা শিট", "Formula Sheet")
                         )
                     },
                     modifier = Modifier.testTag("tab_formula_sheet")
@@ -148,6 +150,7 @@ private fun CalculatorLabContent(
     onPrefixChange: (Int) -> Unit,
     onDelayInputChange: (String?, String?, String?) -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -165,7 +168,7 @@ private fun CalculatorLabContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "IPv4 Subnetting ও CIDR ক্যালকুলেটর",
+                        text = tr("IPv4 Subnetting ও CIDR ক্যালকুলেটর", "IPv4 Subnetting & CIDR Calculator"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -174,7 +177,7 @@ private fun CalculatorLabContent(
                         value = subnetIp,
                         onValueChange = onIpChange,
                         singleLine = true,
-                        label = { Text("IPv4 অ্যাড্রেস (যেমন: 192.168.10.25)") },
+                        label = { Text(tr("IPv4 অ্যাড্রেস (যেমন: 192.168.10.25)", "IPv4 Address (e.g., 192.168.10.25)")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -188,7 +191,7 @@ private fun CalculatorLabContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "CIDR প্রিফিক্স: /$subnetPrefix",
+                            text = tr("CIDR প্রিফিক্স: /$subnetPrefix", "CIDR Prefix: /$subnetPrefix"),
                             style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoCodeFamily),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -230,7 +233,7 @@ private fun CalculatorLabContent(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = subnetResult.errorMessageBn ?: "সঠিক IP লিখুন",
+                                text = subnetResult.errorMessage(lang) ?: tr("সঠিক IP লিখুন", "Enter a valid IP"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(12.dp)
@@ -246,7 +249,10 @@ private fun CalculatorLabContent(
                             )
                             ResultKeyValueRow("Usable / Total IPs", "${subnetResult.usableHosts} / ${subnetResult.totalAddresses}")
                             ResultKeyValueRow("Wildcard Mask", subnetResult.wildcardMask)
-                            ResultKeyValueRow("Class ও ধরন", "${subnetResult.ipClass} • ${subnetResult.scopeLabelBn}")
+                            ResultKeyValueRow(
+                                tr("Class ও ধরন", "Class & Scope"),
+                                "${subnetResult.ipClass} • ${subnetResult.scopeLabelBn}"
+                            )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -278,7 +284,10 @@ private fun CalculatorLabContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Transmission, Propagation Delay ও BDP ক্যালকুলেটর",
+                        text = tr(
+                            "Transmission, Propagation Delay ও BDP ক্যালকুলেটর",
+                            "Transmission, Propagation Delay & BDP Calculator"
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -306,7 +315,7 @@ private fun CalculatorLabContent(
                         OutlinedTextField(
                             value = distanceKm,
                             onValueChange = { onDelayInputChange(null, null, it) },
-                            label = { Text("দূরত্ব (km)") },
+                            label = { Text(tr("দূরত্ব (km)", "Distance (km)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
@@ -386,8 +395,8 @@ private fun FormulaSheetContent(
                 onValueChange = onQueryChange,
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "ফর্মুলা সার্চ") },
-                placeholder = { Text("ফর্মুলা বা CLI কমান্ড খুঁজুন...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = tr("ফর্মুলা সার্চ", "Search formulas")) },
+                placeholder = { Text(tr("ফর্মুলা বা CLI কমান্ড খুঁজুন...", "Search formulas or CLI commands...")) },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -400,7 +409,7 @@ private fun FormulaSheetContent(
                 FilterChip(
                     selected = formulaTopic == "ALL",
                     onClick = { onTopicChange("ALL") },
-                    label = { Text("সব ফর্মুলা") }
+                    label = { Text(tr("সব ফর্মুলা", "All Formulas")) }
                 )
                 NetTopic.entries.forEach { topic ->
                     FilterChip(
@@ -451,7 +460,7 @@ private fun FormulaSheetContent(
                         }
                         if (formula.exampleEn.isNotBlank()) {
                             Text(
-                                text = "উদাহরণ: ${formula.exampleEn}",
+                                text = tr("উদাহরণ: ${formula.exampleEn}", "Example: ${formula.exampleEn}"),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoCodeFamily),
                                 color = MaterialTheme.colorScheme.secondary
                             )

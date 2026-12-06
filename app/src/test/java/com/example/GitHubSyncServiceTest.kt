@@ -40,12 +40,16 @@ class GitHubSyncServiceTest {
     }
 
     @Test
-    fun defaultRawJsonUrlPointsToQuestionsTemplate() {
+    fun defaultRawJsonUrlAndReleasesPagePointToExpectedEndpoints() {
         val url = service.defaultRawJsonUrlForRepo("ariful/NetViva-Pro")
         assertEquals(
             "https://raw.githubusercontent.com/ariful/NetViva-Pro/main/docs/questions_sync_template.json",
             url
         )
         assertTrue(service.validateGitHubRawUrl(url).isSuccess)
+        assertEquals(
+            "https://github.com/ariful/NetViva-Pro/releases/latest",
+            service.releasesPageUrlForRepo("ariful/NetViva-Pro")
+        )
     }
 }

@@ -1,8 +1,11 @@
 package com.example.domain
 
+import com.example.ui.theme.AppLanguage
+
 data class SubnetResult(
     val isValid: Boolean,
     val errorMessageBn: String? = null,
+    val errorMessageEn: String? = null,
     val ipAddress: String = "",
     val prefix: Int = 24,
     val networkAddress: String = "",
@@ -17,7 +20,10 @@ data class SubnetResult(
     val scopeLabelBn: String = "",
     val binaryIp: String = "",
     val binaryMask: String = ""
-)
+) {
+    fun errorMessage(lang: AppLanguage): String? =
+        if (lang == AppLanguage.EN) errorMessageEn ?: errorMessageBn else errorMessageBn
+}
 
 data class DelayResult(
     val transmissionMs: Double,
@@ -33,21 +39,24 @@ object SubnetCalculator {
         if (prefixInput !in 0..32) {
             return SubnetResult(
                 isValid = false,
-                errorMessageBn = "CIDR প্রিফিক্স অবশ্যই ০ থেকে ৩২-এর মধ্যে হতে হবে।"
+                errorMessageBn = "CIDR প্রিফিক্স অবশ্যই ০ থেকে ৩২-এর মধ্যে হতে হবে।",
+                errorMessageEn = "CIDR prefix must be between 0 and 32."
             )
         }
         val parts = trimmed.split(".")
         if (parts.size != 4) {
             return SubnetResult(
                 isValid = false,
-                errorMessageBn = "সঠিক IPv4 ফরম্যাট লিখুন (যেমন: 192.168.10.25)।"
+                errorMessageBn = "সঠিক IPv4 ফরম্যাট লিখুন (যেমন: 192.168.10.25)।",
+                errorMessageEn = "Enter a valid IPv4 address (e.g., 192.168.10.25)."
             )
         }
         val octets = parts.mapNotNull { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it !in 0..255 }) {
             return SubnetResult(
                 isValid = false,
-                errorMessageBn = "প্রতিটি অকটেট অবশ্যই ০ থেকে ২৫৫-এর মধ্যে সংখ্যা হতে হবে।"
+                errorMessageBn = "প্রতিটি অকটেট অবশ্যই ০ থেকে ২৫৫-এর মধ্যে সংখ্যা হতে হবে।",
+                errorMessageEn = "Each octet must be a number between 0 and 255."
             )
         }
 

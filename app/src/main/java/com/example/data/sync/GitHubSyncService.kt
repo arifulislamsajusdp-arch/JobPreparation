@@ -85,6 +85,14 @@ data class SyncSummary(
     val updatedAt: String
 )
 
+data class RemoteManifestStatus(
+    val remoteVersion: Int,
+    val updatedAt: String,
+    val questionCount: Int,
+    val formulaCount: Int,
+    val hasUpdate: Boolean
+)
+
 class GitHubSyncService {
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -211,6 +219,49 @@ class GitHubSyncService {
                         downloadUrl = apkAssetUrl,
                         publishedAt = release.publishedAt,
                         isNewerThanCurrent = isNewer
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun checkRemoteManifestStatus(
+        rawUrl: String,
+        currentSyncedVersion: Int
+    ): Result<RemoteManifestStatus?> = withContext(Dispatchers.IO) {
+        try {
+            val validUrl = validateGitHubRawUrl(rawUrl).getOrElse { return@withContext Result.failure(it) }
+            val request = Request.Builder()
+                .url(validUrl)
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.code == 404) {
+                    return@withContext Result.success(null)
+                }
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IllegalStateException("GitHub আপডেট যাচাই করা যায়নি (HTTP ${response.code})।")
+                    )
+                }
+                val body = response.body ?: return@withContext Result.success(null)
+                val bytes = body.bytes()
+                if (bytes.size > MAX_PAYLOAD_BYTES) {
+                    return@withContext Result.failure(IllegalStateException("JSON ফাইলের আকার ১০ MB-এর বেশি।"))
+                }
+                val manifest = manifestAdapter.fromJson(bytes.toString(Charsets.UTF_8))
+                    ?: return@withContext Result.success(null)
+                Result.success(
+                    RemoteManifestStatus(
+                        remoteVersion = manifest.version,
+                        updatedAt = manifest.updatedAt,
+                        questionCount = manifest.questions.size,
+                        formulaCount = manifest.formulas.size,
+                        hasUpdate = manifest.version > currentSyncedVersion
                     )
                 )
             }

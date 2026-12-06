@@ -1,0 +1,54 @@
+name: Notify All Users on Gmail Update
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/questions_sync_template.json'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  email-users:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Gmail notification secrets
+        id: check
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USERNAME }}
+          GMAIL_PASS: ${{ secrets.GMAIL_APP_PASSWORD }}
+          USER_LIST: ${{ secrets.USER_EMAILS }}
+        run: |
+          if [ -n "$GMAIL_USER" ] && [ -n "$GMAIL_PASS" ] && [ -n "$USER_LIST" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Gmail secrets (GMAIL_USERNAME, GMAIL_APP_PASSWORD, USER_EMAILS) not set yet — skipping email step."
+          fi
+
+      - name: Send Update Notification to All Users via Gmail
+        if: steps.check.outputs.ready == 'true'
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.GMAIL_USERNAME }}
+          password: ${{ secrets.GMAIL_APP_PASSWORD }}
+          subject: "NetViva Pro নতুন আপডেট প্রকাশিত হয়েছে!"
+          to: ${{ secrets.GMAIL_USERNAME }}
+          bcc: ${{ secrets.USER_EMAILS }}
+          from: "NetViva Pro Updates <${{ secrets.GMAIL_USERNAME }}>"
+          body: |
+            আসসালামু আলাইকুম,
+
+            NetViva Pro অ্যাপের নতুন আপডেট GitHub-এ প্রকাশিত হয়েছে!
+
+            ১) নতুন প্রশ্ন ও ফর্মুলা আপডেট পেতে আপনার ফোনের NetViva Pro অ্যাপটি খুলুন — লগইন স্ক্রিনেই "আপডেট করুন" বাটন দেখতে পাবেন। পুনরায় APK ইনস্টল ছাড়াই এক ক্লিকে আপডেট সম্পন্ন হবে।
+            ২) নতুন অ্যাপ রিলিজ (APK) ডাউনলোড বা ইনস্টল করতে:
+            https://github.com/${{ github.repository }}/releases/latest
+
+            ধন্যবাদ,
+            NetViva Pro টিম
