@@ -22,6 +22,14 @@ class ThemePreferences(context: Context) {
         prefs[KEY_GITHUB_URL] ?: ""
     }
 
+    val githubRepoFlow: Flow<String> = appContext.dataStore.data.map { prefs ->
+        prefs[KEY_GITHUB_REPO] ?: ""
+    }
+
+    val dismissedReleaseTagFlow: Flow<String> = appContext.dataStore.data.map { prefs ->
+        prefs[KEY_DISMISSED_RELEASE_TAG] ?: ""
+    }
+
     val syncedVersionFlow: Flow<Int> = appContext.dataStore.data.map { prefs ->
         prefs[KEY_SYNCED_VERSION] ?: 1
     }
@@ -39,9 +47,23 @@ class ThemePreferences(context: Context) {
         }
     }
 
+    suspend fun setGithubRepo(repoSlug: String) {
+        appContext.dataStore.edit { prefs ->
+            prefs[KEY_GITHUB_REPO] = repoSlug
+        }
+    }
+
+    suspend fun setDismissedReleaseTag(tag: String) {
+        appContext.dataStore.edit { prefs ->
+            prefs[KEY_DISMISSED_RELEASE_TAG] = tag
+        }
+    }
+
     private companion object {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_GITHUB_URL = stringPreferencesKey("github_sync_url")
+        val KEY_GITHUB_REPO = stringPreferencesKey("github_repo_slug")
+        val KEY_DISMISSED_RELEASE_TAG = stringPreferencesKey("dismissed_release_tag")
         val KEY_SYNCED_VERSION = intPreferencesKey("synced_version")
     }
 }

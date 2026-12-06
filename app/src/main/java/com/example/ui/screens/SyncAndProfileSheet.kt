@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,9 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.data.sync.AppReleaseInfo
+import com.example.data.sync.UpdateNotificationHelper
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.MonoCodeFamily
@@ -53,15 +66,26 @@ fun SyncAndProfileSheet(
     displayName: String,
     email: String,
     currentThemeMode: ThemeMode,
+    currentGithubRepo: String,
     currentGithubUrl: String,
     syncedVersion: Int,
     syncState: SyncState,
+    appUpdateInfo: AppReleaseInfo?,
     onDismiss: () -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
-    onSyncNow: (String) -> Unit,
+    onCheckUpdatesAndSync: (repo: String, rawJsonUrl: String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
+    var repoInput by remember(currentGithubRepo) { mutableStateOf(currentGithubRepo) }
     var urlInput by remember(currentGithubUrl) { mutableStateOf(currentGithubUrl) }
+    var notifGranted by remember { mutableStateOf(UpdateNotificationHelper.hasNotificationPermission(context)) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifGranted = granted || UpdateNotificationHelper.hasNotificationPermission(context)
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -72,7 +96,7 @@ fun SyncAndProfileSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "প্রোফাইল ও GitHub অটো-সিঙ্ক",
+                text = "প্রোফাইল ও GitHub অটো-আপডেট",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -86,11 +110,63 @@ fun SyncAndProfileSheet(
                     Text(text = displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(text = email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        text = "বর্তমান লোকাল প্রশ্নভাণ্ডার ভার্সন: v$syncedVersion (Offline Ready)",
+                        text = "অ্যাপ ভার্সন: v${BuildConfig.VERSION_NAME} • প্রশ্নভাণ্ডার: v$syncedVersion (Offline Ready)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 4.dp)
                     )
+                }
+            }
+
+            // Available GitHub Release Card
+            if (appUpdateInfo != null && appUpdateInfo.isNewerThanCurrent) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = EmeraldSuccess.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sheet_app_update_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "নতুন অ্যাপ আপডেট",
+                                tint = EmeraldSuccess
+                            )
+                            Text(
+                                text = "নতুন APK আপডেট পাওয়া গেছে (${appUpdateInfo.versionTag})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldSuccess
+                            )
+                        }
+                        if (appUpdateInfo.releaseNotesBnOrEn.isNotBlank()) {
+                            Text(
+                                text = appUpdateInfo.releaseNotesBnOrEn.take(220),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(appUpdateInfo.downloadUrl))
+                                context.startActivity(intent)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("GitHub থেকে নতুন APK ডাউনলোড করুন")
+                        }
+                    }
                 }
             }
 
@@ -116,12 +192,76 @@ fun SyncAndProfileSheet(
 
             HorizontalDivider()
 
-            // GitHub Auto-Sync Config
-            Text("GitHub Raw JSON অটো-সিঙ্ক লিংক", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            // System Notification Toggle for Future GitHub Updates
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = "আপডেট নটিফিকেশন",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                text = "ফোনে আপডেট নটিফিকেশন",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (notifGranted) {
+                                    "চালু আছে — GitHub-এ আপডেট দিলেই নোটিফিকেশন পাবেন।"
+                                } else {
+                                    "ভবিষ্যতে GitHub-এ নতুন ভার্সন দিলে নোটিফিকেশন পেতে অনুমতি দিন।"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        OutlinedButton(
+                            onClick = {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag("enable_update_notifications_button")
+                        ) {
+                            Text("চালু করুন")
+                        }
+                    }
+                }
+            }
+
+            // GitHub Repository + Raw JSON Config
+            Text("GitHub রিপোজিটরি ও অটো-সিঙ্ক", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                text = "ভবিষ্যতে আপনার GitHub রিপোজিটরিতে questions.json পুশ করলে অ্যাপ চালুর সাথে সাথেই নতুন প্রশ্ন স্বয়ংক্রিয়ভাবে সিঙ্ক হয়ে যাবে।",
+                text = "আপনার GitHub রিপোজিটরি (যেমন: username/NetViva-Pro) দিলে নতুন APK রিলিজ এবং নতুন প্রশ্ন — দুইটিরই আপডেট নটিফিকেশন স্বয়ংক্রিয়ভাবে পাবেন।",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = repoInput,
+                onValueChange = { repoInput = it },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                label = { Text("GitHub Repo (username/repo)") },
+                placeholder = { Text("arifulislam/NetViva-Pro") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("github_repo_input")
             )
 
             OutlinedTextField(
@@ -129,7 +269,7 @@ fun SyncAndProfileSheet(
                 onValueChange = { urlInput = it },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                label = { Text("Raw GitHub JSON URL") },
+                label = { Text("ঐচ্ছিক Raw JSON URL (ফাঁকা রাখলে repo থেকে নেবে)") },
                 placeholder = { Text("https://raw.githubusercontent.com/<user>/<repo>/main/docs/questions_sync_template.json") },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -158,7 +298,7 @@ fun SyncAndProfileSheet(
             }
 
             Button(
-                onClick = { onSyncNow(urlInput) },
+                onClick = { onCheckUpdatesAndSync(repoInput, urlInput) },
                 enabled = syncState !is SyncState.Syncing,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -168,7 +308,7 @@ fun SyncAndProfileSheet(
             ) {
                 Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (syncState is SyncState.Syncing) "সিঙ্ক হচ্ছে..." else "এখনই GitHub থেকে আপডেট করুন")
+                Text(if (syncState is SyncState.Syncing) "আপডেট যাচাই হচ্ছে..." else "GitHub আপডেট ও প্রশ্ন যাচাই করুন")
             }
 
             Box(
@@ -179,7 +319,7 @@ fun SyncAndProfileSheet(
                     .padding(12.dp)
             ) {
                 Text(
-                    text = "GitHub JSON ফরম্যাট (docs/questions_sync_template.json):\n{\"version\": 2, \"questions\": [...], \"formulas\": [...]}",
+                    text = "GitHub-এ নতুন আপডেট পাঠানোর নিয়ম:\n১) প্রশ্ন আপডেট: docs/questions_sync_template.json ফাইলে version বাড়িয়ে GitHub-এ push করুন।\n২) অ্যাপ APK আপডেট: v1.0.1 ট্যাগ পুশ করুন — GitHub Actions স্বয়ংক্রিয়ভাবে APK বানিয়ে Releases-এ দেবে এবং ব্যবহারকারীর অ্যাপে নোটিফিকেশন যাবে।",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoCodeFamily)
                 )
             }

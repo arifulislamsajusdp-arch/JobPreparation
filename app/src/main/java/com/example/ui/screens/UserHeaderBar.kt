@@ -21,6 +21,8 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +59,7 @@ fun UserHeaderBar(
     photoUrl: String?,
     themeMode: ThemeMode,
     syncState: SyncState,
+    hasUpdateNotification: Boolean = false,
     onToggleTheme: () -> Unit,
     onOpenSyncAndProfile: () -> Unit
 ) {
@@ -183,27 +186,38 @@ fun UserHeaderBar(
                             .minimumInteractiveComponentSize()
                             .testTag("header_sync_button")
                     ) {
-                        when (syncState) {
-                            is SyncState.Syncing -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = BrightCyan,
-                                    strokeWidth = 2.dp
-                                )
+                        BadgedBox(
+                            badge = {
+                                if (hasUpdateNotification) {
+                                    Badge(
+                                        containerColor = Color(0xFFFF5252),
+                                        modifier = Modifier.testTag("header_update_badge")
+                                    )
+                                }
                             }
-                            is SyncState.Success -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudDone,
-                                    contentDescription = "GitHub সিঙ্ক সফল",
-                                    tint = BrightCyan
-                                )
-                            }
-                            else -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudSync,
-                                    contentDescription = "GitHub অটো-সিঙ্ক ও প্রোফাইল সেটিংস",
-                                    tint = Color.White
-                                )
+                        ) {
+                            when (syncState) {
+                                is SyncState.Syncing -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = BrightCyan,
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                                is SyncState.Success -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudDone,
+                                        contentDescription = "GitHub সিঙ্ক সফল",
+                                        tint = BrightCyan
+                                    )
+                                }
+                                else -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudSync,
+                                        contentDescription = "GitHub অটো-সিঙ্ক ও প্রোফাইল সেটিংস",
+                                        tint = Color.White
+                                    )
+                                }
                             }
                         }
                     }

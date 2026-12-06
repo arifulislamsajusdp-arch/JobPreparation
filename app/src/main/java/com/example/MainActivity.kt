@@ -1,18 +1,27 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -22,27 +31,37 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -61,6 +80,7 @@ import com.example.data.local.ThemePreferences
 import com.example.data.remote.AuthManager
 import com.example.data.remote.UserProgressRepository
 import com.example.data.sync.GitHubSyncService
+import com.example.data.sync.UpdateNotificationHelper
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExamScreen
@@ -69,10 +89,12 @@ import com.example.ui.screens.ProgressReportScreen
 import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.screens.SyncAndProfileSheet
 import com.example.ui.screens.UserHeaderBar
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NetVivaTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.viewmodel.NetVivaViewModel
 import com.example.ui.viewmodel.UiState
+import com.example.ui.viewmodel.UpdateNotificationEvent
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -203,8 +225,29 @@ private fun NetVivaMainShell(
 
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val githubRepo by viewModel.githubRepo.collectAsStateWithLifecycle()
     val githubUrl by viewModel.githubSyncUrl.collectAsStateWithLifecycle()
     val syncedVersion by viewModel.syncedVersion.collectAsStateWithLifecycle()
+    val appUpdateInfo by viewModel.appUpdateInfo.collectAsStateWithLifecycle()
+    val contentUpdateNotice by viewModel.contentUpdateNotice.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel, context) {
+        viewModel.updateNotificationEvents.collect { event ->
+            when (event) {
+                is UpdateNotificationEvent.AppReleaseAvailable -> {
+                    UpdateNotificationHelper.showAppUpdateNotification(context, event.release)
+                }
+                is UpdateNotificationEvent.ContentSynced -> {
+                    UpdateNotificationHelper.showContentSyncNotification(
+                        context = context,
+                        remoteVersion = event.version,
+                        questionCount = event.questions,
+                        formulaCount = event.formulas
+                    )
+                }
+            }
+        }
+    }
 
     val userProfileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val examAttemptsState by viewModel.examAttemptsState.collectAsStateWithLifecycle()
@@ -269,6 +312,7 @@ private fun NetVivaMainShell(
                     photoUrl = photoUrl,
                     themeMode = themeMode,
                     syncState = syncState,
+                    hasUpdateNotification = appUpdateInfo != null || contentUpdateNotice != null,
                     onToggleTheme = {
                         val next = if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
                         viewModel.setThemeMode(next)
@@ -337,11 +381,116 @@ private fun NetVivaMainShell(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f)) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = ROUTE_DASHBOARD
-                    ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    AnimatedVisibility(visible = appUpdateInfo != null) {
+                        appUpdateInfo?.let { release ->
+                            Surface(
+                                color = EmeraldSuccess.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("in_app_release_update_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = "নতুন অ্যাপ আপডেট",
+                                        tint = EmeraldSuccess
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "নতুন আপডেট: ${release.versionTag}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EmeraldSuccess
+                                        )
+                                        Text(
+                                            text = "GitHub থেকে নতুন APK ডাউনলোড করুন",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl))
+                                            context.startActivity(intent)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                        modifier = Modifier.testTag("banner_download_update_button")
+                                    ) {
+                                        Text("আপডেট", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    IconButton(
+                                        onClick = viewModel::dismissAppUpdateBanner,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "বন্ধ করুন",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = contentUpdateNotice != null) {
+                        contentUpdateNotice?.let { notice ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .testTag("in_app_content_update_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NewReleases,
+                                        contentDescription = "নতুন প্রশ্ন আপডেট",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = notice,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = viewModel::dismissContentUpdateNotice,
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "বন্ধ করুন",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = ROUTE_DASHBOARD
+                        ) {
                         composable(ROUTE_DASHBOARD) {
                             DashboardScreen(
                                 displayName = displayName,
@@ -427,6 +576,7 @@ private fun NetVivaMainShell(
                             )
                         }
                     }
+                    }
                 }
             }
         }
@@ -437,12 +587,14 @@ private fun NetVivaMainShell(
             displayName = displayName,
             email = email,
             currentThemeMode = themeMode,
+            currentGithubRepo = githubRepo,
             currentGithubUrl = githubUrl,
             syncedVersion = syncedVersion,
             syncState = syncState,
+            appUpdateInfo = appUpdateInfo,
             onDismiss = { showSyncSheet = false },
             onSelectTheme = viewModel::setThemeMode,
-            onSyncNow = { url -> viewModel.syncFromGitHub(url, silent = false) },
+            onCheckUpdatesAndSync = { repo, url -> viewModel.checkGitHubUpdates(repo, url, silent = false) },
             onSignOut = {
                 showSyncSheet = false
                 AuthManager.signOut(credentialManager, scope)

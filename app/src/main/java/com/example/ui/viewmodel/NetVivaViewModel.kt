@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.AttemptedQuestionEntity
 import com.example.data.local.FormulaEntity
 import com.example.data.local.NetVivaDao
@@ -19,6 +20,7 @@ import com.example.data.remote.ExamAttempt
 import com.example.data.remote.UserBookmark
 import com.example.data.remote.UserProfile
 import com.example.data.remote.UserProgressRepository
+import com.example.data.sync.AppReleaseInfo
 import com.example.data.sync.GitHubSyncService
 import com.example.domain.DelayResult
 import com.example.domain.ProceduralQuestionGenerator
@@ -34,13 +36,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -58,6 +64,11 @@ sealed interface SyncState {
     data object Syncing : SyncState
     data class Success(val messageBn: String) : SyncState
     data class Error(val messageBn: String) : SyncState
+}
+
+sealed interface UpdateNotificationEvent {
+    data class AppReleaseAvailable(val release: AppReleaseInfo) : UpdateNotificationEvent
+    data class ContentSynced(val version: Int, val questions: Int, val formulas: Int) : UpdateNotificationEvent
 }
 
 enum class ExamStage {
@@ -188,15 +199,27 @@ class NetVivaViewModel(
     private var saveReviewJob: Job? = null
     private var lastSavedAttemptId: String? = null
 
-    // Theme & GitHub Config
+    // Theme & GitHub Update Config
     val themeMode: StateFlow<ThemeMode> = themePrefs.themeModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), ThemeMode.SYSTEM)
 
     val githubSyncUrl: StateFlow<String> = themePrefs.githubUrlFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), "")
 
+    val githubRepo: StateFlow<String> = themePrefs.githubRepoFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), "")
+
     val syncedVersion: StateFlow<Int> = themePrefs.syncedVersionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 1)
+
+    private val _appUpdateInfo = MutableStateFlow<AppReleaseInfo?>(null)
+    val appUpdateInfo: StateFlow<AppReleaseInfo?> = _appUpdateInfo.asStateFlow()
+
+    private val _contentUpdateNotice = MutableStateFlow<String?>(null)
+    val contentUpdateNotice: StateFlow<String?> = _contentUpdateNotice.asStateFlow()
+
+    private val _updateNotificationEvents = MutableSharedFlow<UpdateNotificationEvent>(extraBufferCapacity = 4)
+    val updateNotificationEvents: SharedFlow<UpdateNotificationEvent> = _updateNotificationEvents.asSharedFlow()
 
     // Firestore Streams (Two-tier CancellationException unwrapping)
     val userProfileState: StateFlow<UiState<UserProfile?>> = userRepo.observeUserProfile(currentUserId)
@@ -321,11 +344,12 @@ class NetVivaViewModel(
                 userRepo.ensureUserProfile(user)
             }
 
-            // Background paginated cloud catalog + GitHub auto-sync (non-blocking if offline)
+            // Background paginated cloud catalog + GitHub auto-sync & update check (non-blocking if offline)
             userRepo.syncPublicQuestionsFromFirestore(dao)
-            val savedUrl = githubSyncUrl.value
-            if (savedUrl.isNotBlank()) {
-                syncFromGitHub(savedUrl, silent = true)
+            val savedRepo = themePrefs.githubRepoFlow.first()
+            val savedUrl = themePrefs.githubUrlFlow.first()
+            if (savedRepo.isNotBlank() || savedUrl.isNotBlank()) {
+                checkGitHubUpdates(repoInput = savedRepo, rawJsonUrlInput = savedUrl, silent = true)
             }
         }
     }
@@ -433,28 +457,130 @@ class NetVivaViewModel(
     }
 
     fun syncFromGitHub(rawUrl: String, silent: Boolean = false) {
+        checkGitHubUpdates(repoInput = githubRepo.value, rawJsonUrlInput = rawUrl, silent = silent)
+    }
+
+    fun checkGitHubUpdates(
+        repoInput: String,
+        rawJsonUrlInput: String,
+        silent: Boolean = false
+    ) {
         viewModelScope.launch {
             if (!silent) {
                 _syncState.value = SyncState.Syncing
             }
-            val currentVer = syncedVersion.value
-            val result = syncService.syncFromGitHub(rawUrl, dao, currentVer)
-            result.onSuccess { summary ->
-                themePrefs.setGithubConfig(rawUrl.trim(), summary.remoteVersion)
-                userRepo.updateGithubSyncConfig(currentUserId, rawUrl.trim(), summary.remoteVersion)
+
+            val trimmedRepo = repoInput.trim()
+            val trimmedUrl = rawJsonUrlInput.trim()
+
+            if (trimmedRepo.isEmpty() && trimmedUrl.isEmpty()) {
                 if (!silent) {
-                    _syncState.value = SyncState.Success(
-                        "সিঙ্ক সম্পন্ন! ভার্সন ${summary.remoteVersion} — ${summary.syncedQuestions}টি প্রশ্ন ও ${summary.syncedFormulas}টি ফর্মুলা আপডেট হয়েছে।"
-                    )
+                    _syncState.value = SyncState.Error("অনুগ্রহ করে আপনার GitHub রিপোজিটরি (username/repo) অথবা Raw JSON URL দিন।")
                 }
-            }.onFailure { err ->
-                if (!silent) {
-                    _syncState.value = SyncState.Error(
-                        err.localizedMessage ?: "GitHub সিঙ্ক করা যায়নি। ইন্টারনেট বা URL যাচাই করুন।"
-                    )
+                return@launch
+            }
+
+            var normalizedSlug = ""
+            var releaseCheckMessage = ""
+            var hadReleaseError: String? = null
+            var foundNewRelease: AppReleaseInfo? = null
+
+            if (trimmedRepo.isNotEmpty()) {
+                val slugResult = syncService.normalizeRepoSlug(trimmedRepo)
+                if (slugResult.isFailure) {
+                    if (!silent) {
+                        _syncState.value = SyncState.Error(
+                            slugResult.exceptionOrNull()?.localizedMessage ?: "সঠিক GitHub রিপোজিটরি নাম দিন।"
+                        )
+                    }
+                    return@launch
+                }
+                normalizedSlug = slugResult.getOrThrow()
+                themePrefs.setGithubRepo(normalizedSlug)
+
+                val releaseRes = syncService.checkLatestRelease(normalizedSlug, BuildConfig.VERSION_NAME)
+                releaseRes.onSuccess { release ->
+                    if (release != null && release.isNewerThanCurrent) {
+                        foundNewRelease = release
+                        val dismissedTag = themePrefs.dismissedReleaseTagFlow.first()
+                        if (!silent || dismissedTag != release.versionTag) {
+                            _appUpdateInfo.value = release
+                            _updateNotificationEvents.tryEmit(UpdateNotificationEvent.AppReleaseAvailable(release))
+                        }
+                        releaseCheckMessage = "নতুন অ্যাপ ভার্সন ${release.versionTag} পাওয়া গেছে!"
+                    } else if (release != null) {
+                        _appUpdateInfo.value = null
+                        releaseCheckMessage = "অ্যাপ সর্বশেষ ভার্সনে আছে (${release.versionTag})।"
+                    } else {
+                        _appUpdateInfo.value = null
+                        releaseCheckMessage = "বর্তমান অ্যাপ ভার্সন v${BuildConfig.VERSION_NAME} (এখনো কোনো GitHub Release নেই)।"
+                    }
+                }.onFailure { err ->
+                    hadReleaseError = err.localizedMessage
                 }
             }
+
+            val effectiveJsonUrl = trimmedUrl.ifBlank {
+                if (normalizedSlug.isNotEmpty()) syncService.defaultRawJsonUrlForRepo(normalizedSlug) else ""
+            }
+
+            val currentVer = themePrefs.syncedVersionFlow.first()
+            var syncSummaryMessage = ""
+            var hadJsonError: String? = null
+
+            if (effectiveJsonUrl.isNotEmpty()) {
+                val jsonRes = syncService.syncFromGitHub(effectiveJsonUrl, dao, currentVer)
+                jsonRes.onSuccess { summary ->
+                    themePrefs.setGithubConfig(effectiveJsonUrl, summary.remoteVersion)
+                    userRepo.updateGithubSyncConfig(currentUserId, effectiveJsonUrl, summary.remoteVersion)
+                    if (summary.remoteVersion > currentVer && (summary.syncedQuestions > 0 || summary.syncedFormulas > 0)) {
+                        val notice = "GitHub থেকে নতুন প্রশ্ন আপডেট হয়েছে (v${summary.remoteVersion}): ${summary.syncedQuestions}টি প্রশ্ন ও ${summary.syncedFormulas}টি ফর্মুলা।"
+                        _contentUpdateNotice.value = notice
+                        _updateNotificationEvents.tryEmit(
+                            UpdateNotificationEvent.ContentSynced(
+                                version = summary.remoteVersion,
+                                questions = summary.syncedQuestions,
+                                formulas = summary.syncedFormulas
+                            )
+                        )
+                    }
+                    syncSummaryMessage = "প্রশ্নভাণ্ডার v${summary.remoteVersion} সিঙ্ক সম্পন্ন (${summary.syncedQuestions}টি প্রশ্ন, ${summary.syncedFormulas}টি ফর্মুলা)।"
+                }.onFailure { err ->
+                    if (trimmedUrl.isNotEmpty() || normalizedSlug.isEmpty()) {
+                        hadJsonError = err.localizedMessage
+                    }
+                }
+            }
+
+            if (!silent) {
+                val combinedSuccess = listOf(releaseCheckMessage, syncSummaryMessage)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                if (combinedSuccess.isNotBlank() && hadJsonError == null) {
+                    _syncState.value = SyncState.Success(combinedSuccess)
+                } else {
+                    _syncState.value = SyncState.Error(
+                        hadJsonError ?: hadReleaseError ?: "GitHub আপডেট যাচাই করা যায়নি। ইন্টারনেট বা রিপোজিটরি নাম যাচাই করুন।"
+                    )
+                }
+            } else if (foundNewRelease != null) {
+                Log.i(TAG, "New GitHub release detected: ${foundNewRelease.versionTag}")
+            }
         }
+    }
+
+    fun dismissAppUpdateBanner() {
+        val currentTag = _appUpdateInfo.value?.versionTag.orEmpty()
+        _appUpdateInfo.value = null
+        if (currentTag.isNotBlank()) {
+            viewModelScope.launch {
+                themePrefs.setDismissedReleaseTag(currentTag)
+            }
+        }
+    }
+
+    fun dismissContentUpdateNotice() {
+        _contentUpdateNotice.value = null
     }
 
     fun clearSyncBanner() {
