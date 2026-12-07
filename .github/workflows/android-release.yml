@@ -38,6 +38,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # 3.5 Optional Firebase Config (decodes secret when app/google-services.json isn't committed)
+      - name: Setup Google Services Config
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "Decoding GOOGLE_SERVICES_JSON_BASE64 into app/google-services.json..."
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n' | base64 -d > app/google-services.json
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "::warning::app/google-services.json not found. App will still open safely in Offline Study Mode; commit app/google-services.json or add GOOGLE_SERVICES_JSON_BASE64 secret to enable Google Sign-In."
+          fi
+
       # 4. Debug Keystore (restore consistent SHA-1 first so Google Sign-In works)
       - name: Setup Debug Keystore
         run: |
@@ -96,6 +109,7 @@ jobs:
 
       # 8. Package APKs & Generate Release Update Metadata (SHA-256 + versionCode)
       - name: Prepare APK Files and Release Metadata
+        id: pkg
         run: |
           mkdir -p output
 
@@ -112,6 +126,19 @@ jobs:
           VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           APK_SHA256=$(sha256sum "output/${PRIMARY_APK}" | awk '{print $1}')
           APK_SIZE=$(wc -c < "output/${PRIMARY_APK}" | tr -d ' ')
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+          else
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+
+          echo "primary_apk=${PRIMARY_APK}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
 
           cat <<EOF > output/release-metadata.json
           {
@@ -153,14 +180,59 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # 10. Publish GitHub Release
+      # 10. Firebase App Distribution (Automatically emails testers in your tester group on every push)
+      - name: Prepare Firebase App Distribution Inputs
+        id: firebase_dist
+        env:
+          SECRET_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          SECRET_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          SECRET_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          SECRET_TESTER_GROUP: ${{ secrets.FIREBASE_TESTER_GROUP }}
+        run: |
+          APP_ID="${SECRET_APP_ID}"
+          if [ -z "$APP_ID" ] && [ -f app/google-services.json ]; then
+            APP_ID=$(python3 -c 'import json; d=json.load(open("app/google-services.json")); print(d["client"][0]["client_info"]["mobilesdk_app_id"])' 2>/dev/null || true)
+          fi
+          GROUP_NAME="${SECRET_TESTER_GROUP:-testers}"
+          echo "app_id=${APP_ID}" >> "$GITHUB_OUTPUT"
+          echo "groups=${GROUP_NAME}" >> "$GITHUB_OUTPUT"
+          if [ -n "$APP_ID" ] && [ -n "$SECRET_SA_JSON" ]; then
+            echo "mode=service_account" >> "$GITHUB_OUTPUT"
+          elif [ -n "$APP_ID" ] && [ -n "$SECRET_TOKEN" ]; then
+            echo "mode=token" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_TOKEN) secret not set — skipping Firebase App Distribution upload."
+          fi
+
+      - name: Upload APK to Firebase App Distribution (Service Account)
+        if: steps.firebase_dist.outputs.mode == 'service_account'
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ steps.firebase_dist.outputs.app_id }}
+          serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          groups: ${{ steps.firebase_dist.outputs.groups }}
+          releaseNotes: "NetViva Pro v${{ steps.pkg.outputs.version_name }} (Build ${{ steps.pkg.outputs.version_code }})"
+          file: output/${{ steps.pkg.outputs.primary_apk }}
+
+      - name: Upload APK to Firebase App Distribution (CLI Token)
+        if: steps.firebase_dist.outputs.mode == 'token'
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ steps.firebase_dist.outputs.app_id }}
+          token: ${{ secrets.FIREBASE_TOKEN }}
+          groups: ${{ steps.firebase_dist.outputs.groups }}
+          releaseNotes: "NetViva Pro v${{ steps.pkg.outputs.version_name }} (Build ${{ steps.pkg.outputs.version_code }})"
+          file: output/${{ steps.pkg.outputs.primary_apk }}
+
+      # 11. Publish GitHub Release (Powers automatic in-app update dialog & notification on main push + tags)
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
-          name: NetViva Pro ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          tag_name: ${{ steps.pkg.outputs.release_tag }}
+          name: NetViva Pro ${{ steps.pkg.outputs.release_tag }}
           body_path: output/release-notes.md
+          make_latest: 'true'
           files: |
             output/*.apk
             output/release-metadata.json
@@ -168,7 +240,47 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # 11. Cleanup
+      # 12. Optional Direct Gmail Notification (if Gmail secrets are also configured)
+      - name: Check Gmail notification secrets
+        id: gmail_check
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USERNAME }}
+          GMAIL_PASS: ${{ secrets.GMAIL_APP_PASSWORD }}
+          USER_LIST: ${{ secrets.USER_EMAILS }}
+        run: |
+          if [ -n "$GMAIL_USER" ] && [ -n "$GMAIL_PASS" ] && [ -n "$USER_LIST" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Gmail secrets not set — Firebase App Distribution handles tester emails when configured."
+          fi
+
+      - name: Send Update Notification to All Users via Gmail
+        if: steps.gmail_check.outputs.ready == 'true'
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.GMAIL_USERNAME }}
+          password: ${{ secrets.GMAIL_APP_PASSWORD }}
+          subject: "NetViva Pro নতুন আপডেট প্রকাশিত হয়েছে (${{ steps.pkg.outputs.release_tag }})!"
+          to: ${{ secrets.GMAIL_USERNAME }}
+          bcc: ${{ secrets.USER_EMAILS }}
+          from: "NetViva Pro Updates <${{ secrets.GMAIL_USERNAME }}>"
+          body: |
+            আসসালামু আলাইকুম,
+
+            NetViva Pro অ্যাপের নতুন ভার্সন (${{ steps.pkg.outputs.release_tag }}) GitHub Releases-এ প্রকাশিত হয়েছে!
+
+            ১) আপনার ফোনে NetViva Pro অ্যাপটি খুললেই নতুন আপডেট ডায়ালগ ও নোটিফিকেশন পাবেন।
+            ২) সরাসরি সর্বশেষ APK ডাউনলোড ও ইনস্টল করতে:
+            https://github.com/${{ github.repository }}/releases/latest
+
+            ধন্যবাদ,
+            NetViva Pro টিম
+
+      # 13. Cleanup
       - name: Cleanup Signing Files
         if: always()
         run: |

@@ -24,11 +24,11 @@ import kotlinx.coroutines.tasks.await
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserProgressRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val db: FirebaseFirestore?,
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull()
 ) {
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
+        return auth?.currentUser?.uid
             ?: throw IllegalStateException("Firestore ব্যবহারের আগে Gmail দিয়ে সাইন-ইন করুন।")
     }
 
@@ -39,12 +39,13 @@ class UserProgressRepository(
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
+        val firestore = db ?: return flowOf(null)
         val path = "users/$userId"
         return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
             if (!isAuthed) {
                 flowOf(null)
             } else {
-                db.collection("users").document(userId)
+                firestore.collection("users").document(userId)
                     .snapshots()
                     .map { snapshot ->
                         if (snapshot.exists()) {
@@ -60,7 +61,7 @@ class UserProgressRepository(
                             .firstOrNull()
                         if (firestoreError == null && error is CancellationException) throw error
                         val exceptionToLog = firestoreError ?: (error as? Exception)
-                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                             handleFirestoreError(exceptionToLog, OperationType.GET, path)
                         }
                         throw error
@@ -71,12 +72,13 @@ class UserProgressRepository(
 
     fun observeExamAttempts(userId: String): Flow<List<ExamAttempt>> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
+        val firestore = db ?: return flowOf(emptyList())
         val path = "users/$userId/examAttempts"
         return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
             if (!isAuthed) {
                 flowOf(emptyList())
             } else {
-                db.collection("users").document(userId).collection("examAttempts")
+                firestore.collection("users").document(userId).collection("examAttempts")
                     .orderBy("completedAt", Query.Direction.DESCENDING)
                     .limit(50)
                     .snapshots()
@@ -92,7 +94,7 @@ class UserProgressRepository(
                             .firstOrNull()
                         if (firestoreError == null && error is CancellationException) throw error
                         val exceptionToLog = firestoreError ?: (error as? Exception)
-                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                             handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                         }
                         throw error
@@ -103,12 +105,13 @@ class UserProgressRepository(
 
     fun observeBookmarks(userId: String): Flow<List<UserBookmark>> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
+        val firestore = db ?: return flowOf(emptyList())
         val path = "users/$userId/bookmarks"
         return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
             if (!isAuthed) {
                 flowOf(emptyList())
             } else {
-                db.collection("users").document(userId).collection("bookmarks")
+                firestore.collection("users").document(userId).collection("bookmarks")
                     .snapshots()
                     .map { snapshot ->
                         snapshot.toObjects(
@@ -122,7 +125,7 @@ class UserProgressRepository(
                             .firstOrNull()
                         if (firestoreError == null && error is CancellationException) throw error
                         val exceptionToLog = firestoreError ?: (error as? Exception)
-                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                             handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                         }
                         throw error
@@ -133,12 +136,13 @@ class UserProgressRepository(
 
     fun observeAttemptedQuestions(userId: String): Flow<List<AttemptedQuestionRecord>> {
         require(userId.isNotBlank()) { "User ID must not be blank" }
+        val firestore = db ?: return flowOf(emptyList())
         val path = "users/$userId/attemptedQuestions"
         return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
             if (!isAuthed) {
                 flowOf(emptyList())
             } else {
-                db.collection("users").document(userId).collection("attemptedQuestions")
+                firestore.collection("users").document(userId).collection("attemptedQuestions")
                     .snapshots()
                     .map { snapshot ->
                         snapshot.toObjects(
@@ -152,7 +156,7 @@ class UserProgressRepository(
                             .firstOrNull()
                         if (firestoreError == null && error is CancellationException) throw error
                         val exceptionToLog = firestoreError ?: (error as? Exception)
-                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                             handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                         }
                         throw error
@@ -162,11 +166,12 @@ class UserProgressRepository(
     }
 
     suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
+        val firestore = db ?: return Result.failure(IllegalStateException("Firebase unconfigured"))
         val path = "users/${user.uid}"
         return try {
             val uid = requireUserId()
             check(uid == user.uid) { "Authenticated user mismatch" }
-            val docRef = db.collection("users").document(uid)
+            val docRef = firestore.collection("users").document(uid)
             val snap = docRef.get().await()
             val safeName = (user.displayName ?: user.email?.substringBefore("@") ?: "Student").take(80)
             val safeEmail = (user.email ?: "student@gmail.com").take(150)
@@ -207,13 +212,14 @@ class UserProgressRepository(
     }
 
     suspend fun updateThemePreference(userId: String, themeName: String): Result<Unit> {
+        val firestore = db ?: return Result.success(Unit)
         val path = "users/$userId"
         return try {
             val uid = requireUserId()
             check(uid == userId)
             val allowed = setOf("SYSTEM", "LIGHT", "DARK")
             val validTheme = if (themeName in allowed) themeName else "SYSTEM"
-            db.collection("users").document(uid)
+            firestore.collection("users").document(uid)
                 .update(
                     mapOf(
                         "preferredTheme" to validTheme,
@@ -234,6 +240,7 @@ class UserProgressRepository(
         githubSyncUrl: String,
         syncedVersion: Int
     ): Result<Unit> {
+        val firestore = db ?: return Result.success(Unit)
         val path = "users/$userId"
         return try {
             val uid = requireUserId()
@@ -245,7 +252,7 @@ class UserProgressRepository(
             if (githubSyncUrl.isNotBlank()) {
                 updateMap["githubSyncUrl"] = githubSyncUrl.take(500)
             }
-            db.collection("users").document(uid).update(updateMap).await()
+            firestore.collection("users").document(uid).update(updateMap).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -266,6 +273,7 @@ class UserProgressRepository(
         durationSeconds: Int,
         topicBreakdown: Map<String, Int>
     ): Result<String> {
+        val firestore = db ?: return Result.failure(IllegalStateException("Firebase unconfigured"))
         val attemptId = "att_${System.currentTimeMillis()}"
         val path = "users/$userId/examAttempts/$attemptId"
         return try {
@@ -292,7 +300,7 @@ class UserProgressRepository(
                 },
                 "completedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("users").document(uid)
+            firestore.collection("users").document(uid)
                 .collection("examAttempts").document(attemptId)
                 .set(payload)
                 .await()
@@ -306,11 +314,12 @@ class UserProgressRepository(
     }
 
     suspend fun deleteExamAttempt(userId: String, attemptId: String): Result<Unit> {
+        val firestore = db ?: return Result.success(Unit)
         val path = "users/$userId/examAttempts/$attemptId"
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            db.collection("users").document(uid)
+            firestore.collection("users").document(uid)
                 .collection("examAttempts").document(attemptId)
                 .delete()
                 .await()
@@ -329,12 +338,13 @@ class UserProgressRepository(
         topic: String,
         currentlyBookmarked: Boolean
     ): Result<Unit> {
+        val firestore = db ?: return Result.failure(IllegalStateException("Firebase unconfigured"))
         val safeId = questionId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
         val path = "users/$userId/bookmarks/$safeId"
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            val docRef = db.collection("users").document(uid)
+            val docRef = firestore.collection("users").document(uid)
                 .collection("bookmarks").document(safeId)
 
             if (currentlyBookmarked) {
@@ -366,13 +376,14 @@ class UserProgressRepository(
         items: List<AttemptedQuestionInput>
     ): Result<Unit> {
         if (items.isEmpty()) return Result.success(Unit)
+        val firestore = db ?: return Result.success(Unit)
         val path = "users/$userId/attemptedQuestions"
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            val col = db.collection("users").document(uid).collection("attemptedQuestions")
+            val col = firestore.collection("users").document(uid).collection("attemptedQuestions")
             items.chunked(400).forEach { chunk ->
-                val batch = db.batch()
+                val batch = firestore.batch()
                 chunk.forEach { item ->
                     val safeId = item.questionId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
                     val safeType = com.example.data.local.QuestionType.fromKey(item.questionType).key
@@ -403,6 +414,7 @@ class UserProgressRepository(
         pageSize: Int = 100,
         maxPages: Int = 10
     ): Result<Int> {
+        val firestore = db ?: return Result.success(0)
         val path = "publicQuestions"
         return try {
             requireUserId()
@@ -411,7 +423,7 @@ class UserProgressRepository(
             var pages = 0
 
             while (pages < maxPages) {
-                var query = db.collection(path)
+                var query = firestore.collection(path)
                     .whereEqualTo("published", true)
                     .limit(pageSize.toLong())
                 if (lastDoc != null) {

@@ -55,12 +55,38 @@ object UpdateNotificationHelper {
         context: Context,
         release: AppReleaseInfo
     ) {
+        showAppUpdateNotificationInternal(
+            context = context,
+            versionLabel = release.versionTag,
+            releaseNotes = release.releaseNotesBnOrEn,
+            releasePageUrl = release.releasePageUrl
+        )
+    }
+
+    fun showAppUpdateNotification(
+        context: Context,
+        release: ValidatedReleaseUpdate
+    ) {
+        showAppUpdateNotificationInternal(
+            context = context,
+            versionLabel = "v${release.versionName}",
+            releaseNotes = release.releaseNotes,
+            releasePageUrl = release.releasePageUrl
+        )
+    }
+
+    private fun showAppUpdateNotificationInternal(
+        context: Context,
+        versionLabel: String,
+        releaseNotes: String,
+        releasePageUrl: String
+    ) {
         if (!hasNotificationPermission(context)) return
         ensureChannel(context)
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        } ?: Intent(Intent.ACTION_VIEW, Uri.parse(release.releasePageUrl)).apply {
+        } ?: Intent(Intent.ACTION_VIEW, Uri.parse(releasePageUrl)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -70,9 +96,9 @@ object UpdateNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = "NetViva Pro নতুন আপডেট (${release.versionTag})"
-        val body = if (release.releaseNotesBnOrEn.isNotBlank()) {
-            "নতুন ভার্সন প্রকাশ হয়েছে: ${release.releaseNotesBnOrEn.take(120)}"
+        val title = "NetViva Pro নতুন আপডেট ($versionLabel)"
+        val body = if (releaseNotes.isNotBlank()) {
+            "নতুন ভার্সন প্রকাশ হয়েছে: ${releaseNotes.take(120)}"
         } else {
             "GitHub থেকে নতুন APK ডাউনলোড ও ইনস্টল করতে ট্যাপ করুন।"
         }

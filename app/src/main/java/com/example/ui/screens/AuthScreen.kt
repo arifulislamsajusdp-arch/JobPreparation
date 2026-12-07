@@ -23,9 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -57,14 +54,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
-import com.example.BuildConfig
 import com.example.R
-import com.example.data.local.NetVivaDatabase
 import com.example.data.local.ThemePreferences
 import com.example.data.remote.AuthManager
-import com.example.data.sync.GitHubSyncService
-import com.example.data.sync.RemoteManifestStatus
-import com.example.data.sync.UpdateNotificationHelper
 import com.example.data.sync.ValidatedReleaseUpdate
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.BrightCyan
@@ -75,62 +67,28 @@ import com.example.ui.theme.DisplaySansFamily
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.tr
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AuthScreen(
     themePrefs: ThemePreferences,
     validatedRelease: ValidatedReleaseUpdate? = null,
     isFirebaseConfigured: Boolean = true,
     onRequestApkUpdate: (ValidatedReleaseUpdate) -> Unit = {},
+    onContinueOffline: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val syncService = remember { GitHubSyncService() }
     val currentLanguage = LocalAppLanguage.current
 
     var isLoading by remember { mutableStateOf(false) }
-    var isUpdating by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var updateSuccessMessage by remember { mutableStateOf<String?>(null) }
 
-    var pendingOtaManifest by remember { mutableStateOf<RemoteManifestStatus?>(null) }
-    var pendingJsonUrl by remember { mutableStateOf("") }
-
-    // Pre-login GitHub OTA Question Pack check (APK release checks are coordinated once by AppUpdateViewModel)
-    LaunchedEffect(Unit) {
-        val repoSlug = themePrefs.githubRepoFlow.first().trim()
-        val savedJsonUrl = themePrefs.githubUrlFlow.first().trim()
-        val currentVersion = themePrefs.syncedVersionFlow.first()
-
-        var effectiveJsonUrl = savedJsonUrl
-        if (repoSlug.isNotBlank() && effectiveJsonUrl.isBlank()) {
-            val slug = syncService.normalizeRepoSlug(repoSlug).getOrNull()
-            if (slug != null) {
-                effectiveJsonUrl = syncService.defaultRawJsonUrlForRepo(slug)
-            }
-        }
-
-        if (effectiveJsonUrl.isNotBlank()) {
-            pendingJsonUrl = effectiveJsonUrl
-            syncService.checkRemoteManifestStatus(effectiveJsonUrl, currentVersion).onSuccess { status ->
-                if (status != null && status.hasUpdate) {
-                    pendingOtaManifest = status
-                    UpdateNotificationHelper.showContentSyncNotification(
-                        context = context,
-                        remoteVersion = status.remoteVersion,
-                        questionCount = status.questionCount,
-                        formulaCount = status.formulaCount
-                    )
-                }
-            }
-        }
-
-        // Only auto sign-in when no OTA update is waiting on the Login screen
-        if (pendingOtaManifest == null) {
+    LaunchedEffect(isFirebaseConfigured) {
+        if (isFirebaseConfigured) {
             AuthManager.attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -140,8 +98,6 @@ fun AuthScreen(
             )
         }
     }
-
-    val isLoginLockedForUpdate = pendingOtaManifest != null
 
     Box(
         modifier = Modifier
@@ -249,187 +205,6 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Shown ONLY when a verified newer APK release exists on GitHub
-                AnimatedVisibility(visible = validatedRelease != null) {
-                    validatedRelease?.let { release ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = EmeraldSuccess.copy(alpha = 0.16f)
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp)
-                                .testTag("auth_apk_release_card")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SystemUpdate,
-                                        contentDescription = "নতুন অ্যাপ আপডেট",
-                                        tint = BrightCyan
-                                    )
-                                    Text(
-                                        text = tr(
-                                            "নতুন অ্যাপ আপডেট (v${release.versionName})",
-                                            "New App Update (v${release.versionName})"
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                                Button(
-                                    onClick = { onRequestApkUpdate(release) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = EmeraldSuccess,
-                                        contentColor = Color.White
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("auth_apk_update_button")
-                                ) {
-                                    Text(
-                                        tr("নতুন APK ডাউনলোড ও আপডেট করুন", "Download & Update APK"),
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Shown ONLY when an in-app GitHub push update (OTA) is waiting before Login
-                AnimatedVisibility(visible = pendingOtaManifest != null) {
-                    pendingOtaManifest?.let { manifest ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp)
-                                .testTag("auth_ota_update_card")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = tr(
-                                        "নতুন আপডেট পাওয়া গেছে (v${manifest.remoteVersion})",
-                                        "Update Available (v${manifest.remoteVersion})"
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = tr(
-                                        "পুনরায় ইনস্টল ছাড়াই অ্যাপটি আপডেট করুন (${manifest.questionCount}টি প্রশ্ন, ${manifest.formulaCount}টি ফর্মুলা)। আপডেট সফল হলে লগইন বাটন চালু হবে।",
-                                        "Update inside the app without reinstalling (${manifest.questionCount} questions, ${manifest.formulaCount} formulas). Login activates once updated."
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Button(
-                                    onClick = {
-                                        errorMessage = null
-                                        isUpdating = true
-                                        scope.launch {
-                                            val dao = NetVivaDatabase.getInstance(context).netVivaDao()
-                                            val currentVer = themePrefs.syncedVersionFlow.first()
-                                            val res = syncService.syncFromGitHub(pendingJsonUrl, dao, currentVer)
-                                            isUpdating = false
-                                            res.onSuccess { summary ->
-                                                themePrefs.setGithubConfig(pendingJsonUrl, summary.remoteVersion)
-                                                pendingOtaManifest = null
-                                                updateSuccessMessage = tr(
-                                                    currentLanguage,
-                                                    "আপডেট v${summary.remoteVersion} সম্পন্ন হয়েছে! এখন লগইন বাটন সক্রিয়।",
-                                                    "Update v${summary.remoteVersion} complete! Sign in is now active."
-                                                )
-                                            }.onFailure { err ->
-                                                errorMessage = err.localizedMessage ?: tr(
-                                                    currentLanguage,
-                                                    "আপডেট সম্পন্ন করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।",
-                                                    "Could not complete update. Check your internet and try again."
-                                                )
-                                            }
-                                        }
-                                    },
-                                    enabled = !isUpdating,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = EmeraldSuccess,
-                                        contentColor = Color.White
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("auth_update_button")
-                                ) {
-                                    if (isUpdating) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            color = Color.White,
-                                            strokeWidth = 2.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(tr("আপডেট হচ্ছে...", "Updating..."), fontWeight = FontWeight.Bold)
-                                    } else {
-                                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            tr("আপডেট করুন (v${manifest.remoteVersion})", "Update Now (v${manifest.remoteVersion})"),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = updateSuccessMessage != null) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = EmeraldSuccess.copy(alpha = 0.2f)
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                            .testTag("auth_update_success_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = tr("আপডেট সফল", "Update successful"),
-                                tint = BrightCyan
-                            )
-                            Text(
-                                text = updateSuccessMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
                 if (!isFirebaseConfigured) {
                     Card(
                         colors = CardDefaults.cardColors(
@@ -439,16 +214,38 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 14.dp)
+                            .testTag("firebase_missing_card")
                     ) {
-                        Text(
-                            text = tr(
-                                "সতর্কতা: এই বিল্ডে Firebase google-services.json পাওয়া যায়নি। Google Sign-In চালু করতে GitHub রিপোতে app/google-services.json যোগ করে নতুন APK বিল্ড করুন।",
-                                "Warning: Firebase google-services.json is missing in this build. Commit app/google-services.json to enable Google Sign-In."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = tr(
+                                    "সতর্কতা: এই বিল্ডে Firebase google-services.json পাওয়া যায়নি। Google Sign-In চালু করতে GitHub রিপোতে app/google-services.json (অথবা GOOGLE_SERVICES_JSON_BASE64 সিক্রেট) যোগ করুন — অথবা এখনই অফলাইন মোডে পড়াশোনা শুরু করুন।",
+                                    "Warning: Firebase google-services.json is missing in this build. Add app/google-services.json (or GOOGLE_SERVICES_JSON_BASE64 secret) for Google Sign-In, or continue in Offline Study Mode."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Button(
+                                onClick = onContinueOffline,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldSuccess,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("auth_continue_offline_button")
+                            ) {
+                                Text(
+                                    text = tr("অফলাইন স্টাডি মোডে প্রবেশ করুন", "Continue in Offline Study Mode"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -471,7 +268,7 @@ fun AuthScreen(
                     }
                 }
 
-                // Visible Interactive Google Sign-In Button (locked until pending OTA update completes)
+                // Visible Interactive Google Sign-In Button
                 Button(
                     onClick = {
                         errorMessage = null
@@ -493,7 +290,7 @@ fun AuthScreen(
                             }
                         )
                     },
-                    enabled = !isLoading && !isUpdating && !isLoginLockedForUpdate,
+                    enabled = !isLoading,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrightCyan,
@@ -525,11 +322,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (isLoginLockedForUpdate) {
-                                tr("আগে আপডেট করুন — তারপর Login চালু হবে", "Update first to enable Login")
-                            } else {
-                                "Sign in with Google"
-                            },
+                            text = "Sign in with Google",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )

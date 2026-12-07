@@ -113,9 +113,8 @@ import com.example.ui.viewmodel.AppUpdateViewModel
 import com.example.ui.viewmodel.NetVivaViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.ui.viewmodel.UpdateNotificationEvent
-import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
@@ -231,6 +230,8 @@ fun NetVivaRootApp() {
         .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
 
     var autoLaunchedInstallerPath by remember { mutableStateOf<String?>(null) }
+    var lastNotifiedReleaseCode by remember { mutableStateOf<Int?>(null) }
+    var offlineStudyMode by remember { mutableStateOf(false) }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -264,6 +265,15 @@ fun NetVivaRootApp() {
     // Trigger startup release check once per app launch after initial UI renders
     LaunchedEffect(Unit) {
         updateViewModel.triggerStartupCheckOnce()
+    }
+
+    // Emit a one-shot Android system notification whenever a newer verified GitHub APK release is detected
+    LaunchedEffect(latestAvailableRelease?.versionCode) {
+        val release = latestAvailableRelease ?: return@LaunchedEffect
+        if (lastNotifiedReleaseCode != release.versionCode) {
+            lastNotifiedReleaseCode = release.versionCode
+            UpdateNotificationHelper.showAppUpdateNotification(context, release)
+        }
     }
 
     // Auto-launch Android package installer once immediately after SHA-256 verification passes
@@ -311,25 +321,38 @@ fun NetVivaRootApp() {
                         CircularProgressIndicator(color = BrightCyan)
                     }
                 }
-                !activeSession.isLoggedIn || firebaseAuth == null -> {
+                (!activeSession.isLoggedIn || firebaseAuth == null) && !offlineStudyMode -> {
                     AuthScreen(
                         themePrefs = themePrefs,
                         validatedRelease = latestAvailableRelease,
                         isFirebaseConfigured = firebaseAuth != null,
                         onRequestApkUpdate = { release -> updateViewModel.startDownload(release) },
+                        onContinueOffline = { offlineStudyMode = true },
                         onAuthSuccess = { /* AuthStateListener & saved session update reactively */ }
                     )
                 }
                 else -> {
-                    key(activeSession.uid) {
+                    val effectiveSession = if (activeSession.isLoggedIn && firebaseAuth != null) {
+                        activeSession
+                    } else {
+                        PersistedAuthSession(
+                            isLoggedIn = true,
+                            uid = "offline_local_user",
+                            displayName = tr("NetViva শিক্ষার্থী", "NetViva Learner"),
+                            email = "Offline Study Mode"
+                        )
+                    }
+                    key(effectiveSession.uid) {
                         NetVivaMainShell(
-                            activeSession = activeSession,
+                            activeSession = effectiveSession,
+                            firebaseAuth = firebaseAuth,
                             firebaseUser = currentUser,
                             themePrefs = themePrefs,
                             appUpdateUiState = updateUiState,
                             latestAvailableRelease = latestAvailableRelease,
                             onCheckAppUpdates = { repo -> updateViewModel.checkManually(repo) },
-                            onStartApkUpdate = { release -> updateViewModel.startDownload(release) }
+                            onStartApkUpdate = { release -> updateViewModel.startDownload(release) },
+                            onExitOfflineMode = { offlineStudyMode = false }
                         )
                     }
                 }
@@ -358,27 +381,35 @@ fun NetVivaRootApp() {
 @Composable
 private fun NetVivaMainShell(
     activeSession: PersistedAuthSession,
+    firebaseAuth: FirebaseAuth?,
     firebaseUser: FirebaseUser?,
     themePrefs: ThemePreferences,
     appUpdateUiState: AppUpdateUiState,
     latestAvailableRelease: ValidatedReleaseUpdate?,
     onCheckAppUpdates: (String) -> Unit,
-    onStartApkUpdate: (ValidatedReleaseUpdate) -> Unit
+    onStartApkUpdate: (ValidatedReleaseUpdate) -> Unit,
+    onExitOfflineMode: () -> Unit
 ) {
     val currentUserId = activeSession.uid
     val viewModel: NetVivaViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_${firebaseAuth != null}",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val firestoreDb = FirebaseFirestore.getInstance(databaseId)
+                val firestoreDb = if (firebaseAuth != null) {
+                    runCatching {
+                        val databaseId = app.getString(R.string.firestore_database_id)
+                        FirebaseFirestore.getInstance(databaseId)
+                    }.getOrNull()
+                } else {
+                    null
+                }
                 val roomDb = NetVivaDatabase.getInstance(app)
                 NetVivaViewModel(
                     dao = roomDb.netVivaDao(),
-                    userRepo = UserProgressRepository(firestoreDb),
+                    userRepo = UserProgressRepository(db = firestoreDb, auth = firebaseAuth),
                     syncService = GitHubSyncService(),
                     themePrefs = themePrefs,
                     currentUserId = currentUserId
@@ -391,8 +422,8 @@ private fun NetVivaMainShell(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    LaunchedEffect(currentUserId, firebaseUser) {
-        if (firebaseUser == null) {
+    LaunchedEffect(currentUserId, firebaseAuth, firebaseUser) {
+        if (firebaseAuth != null && firebaseUser == null) {
             AuthManager.attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -787,9 +818,12 @@ private fun NetVivaMainShell(
             },
             onSignOut = {
                 showSyncSheet = false
-                scope.launch {
-                    themePrefs.clearAuthSession()
-                    AuthManager.signOut(credentialManager, scope)
+                onExitOfflineMode()
+                if (firebaseAuth != null) {
+                    scope.launch {
+                        themePrefs.clearAuthSession()
+                        AuthManager.signOut(credentialManager, scope)
+                    }
                 }
             }
         )
