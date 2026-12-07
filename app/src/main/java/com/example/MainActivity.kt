@@ -462,6 +462,7 @@ private fun NetVivaMainShell(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mainLifecycleOwner = LocalLifecycleOwner.current
     val credentialManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
@@ -475,6 +476,18 @@ private fun NetVivaMainShell(
                 onAuthSuccess = {},
                 onUnauthenticated = {}
             )
+        }
+    }
+
+    DisposableEffect(mainLifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.syncContentOnResumeIfStale()
+            }
+        }
+        mainLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            mainLifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 

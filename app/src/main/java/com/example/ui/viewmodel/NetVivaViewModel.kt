@@ -235,6 +235,9 @@ class NetVivaViewModel(
     private val _updateNotificationEvents = MutableSharedFlow<UpdateNotificationEvent>(extraBufferCapacity = 4)
     val updateNotificationEvents: SharedFlow<UpdateNotificationEvent> = _updateNotificationEvents.asSharedFlow()
 
+    @Volatile
+    private var lastContentSyncAttemptMs: Long = 0L
+
     // Firestore Streams (Two-tier CancellationException unwrapping)
     val userProfileState: StateFlow<UiState<UserProfile?>> = userRepo.observeUserProfile(currentUserId)
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
@@ -372,6 +375,27 @@ class NetVivaViewModel(
             val savedRepo = themePrefs.githubRepoFlow.first()
             val savedUrl = themePrefs.githubUrlFlow.first()
             if (savedRepo.isNotBlank() || savedUrl.isNotBlank()) {
+                lastContentSyncAttemptMs = System.currentTimeMillis()
+                checkGitHubUpdates(
+                    repoInput = savedRepo,
+                    rawJsonUrlInput = savedUrl,
+                    silent = true,
+                    includeReleaseCheck = false
+                )
+            }
+        }
+    }
+
+    fun syncContentOnResumeIfStale(minIntervalMs: Long = CONTENT_SYNC_COOLDOWN_MS) {
+        val now = System.currentTimeMillis()
+        if (lastContentSyncAttemptMs > 0L && (now - lastContentSyncAttemptMs) < minIntervalMs) {
+            return
+        }
+        viewModelScope.launch {
+            val savedRepo = themePrefs.githubRepoFlow.first().trim()
+            val savedUrl = themePrefs.githubUrlFlow.first().trim()
+            if (savedRepo.isNotBlank() || savedUrl.isNotBlank()) {
+                lastContentSyncAttemptMs = System.currentTimeMillis()
                 checkGitHubUpdates(
                     repoInput = savedRepo,
                     rawJsonUrlInput = savedUrl,
@@ -572,18 +596,21 @@ class NetVivaViewModel(
             if (effectiveJsonUrl.isNotEmpty()) {
                 val jsonRes = syncService.syncFromGitHub(effectiveJsonUrl, dao, currentVer)
                 jsonRes.onSuccess { summary ->
+                    lastContentSyncAttemptMs = System.currentTimeMillis()
                     themePrefs.setGithubConfig(effectiveJsonUrl, summary.remoteVersion)
                     userRepo.updateGithubSyncConfig(currentUserId, effectiveJsonUrl, summary.remoteVersion)
                     if (summary.remoteVersion > currentVer && (summary.syncedQuestions > 0 || summary.syncedFormulas > 0)) {
                         val notice = "GitHub থেকে নতুন প্রশ্ন আপডেট হয়েছে (v${summary.remoteVersion}): ${summary.syncedQuestions}টি প্রশ্ন ও ${summary.syncedFormulas}টি ফর্মুলা।"
                         _contentUpdateNotice.value = notice
-                        _updateNotificationEvents.tryEmit(
-                            UpdateNotificationEvent.ContentSynced(
-                                version = summary.remoteVersion,
-                                questions = summary.syncedQuestions,
-                                formulas = summary.syncedFormulas
+                        if (!silent) {
+                            _updateNotificationEvents.tryEmit(
+                                UpdateNotificationEvent.ContentSynced(
+                                    version = summary.remoteVersion,
+                                    questions = summary.syncedQuestions,
+                                    formulas = summary.syncedFormulas
+                                )
                             )
-                        )
+                        }
                     }
                     syncSummaryMessage = "প্রশ্নভাণ্ডার v${summary.remoteVersion} সিঙ্ক সম্পন্ন (${summary.syncedQuestions}টি প্রশ্ন, ${summary.syncedFormulas}টি ফর্মুলা)।"
                 }.onFailure { err ->
@@ -943,5 +970,6 @@ class NetVivaViewModel(
         const val TAG = "NetVivaVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
         const val DEFAULT_PAGE_SIZE = 30
+        const val CONTENT_SYNC_COOLDOWN_MS = 5 * 60 * 1000L
     }
 }

@@ -64,7 +64,8 @@ class UpdateChecker(
     private val canRequestPackageInstalls: () -> Boolean,
     private val expectedApplicationId: String = BuildConfig.APPLICATION_ID,
     private val currentVersionCode: Int = BuildConfig.VERSION_CODE,
-    private val currentVersionName: String = BuildConfig.VERSION_NAME
+    private val currentVersionName: String = BuildConfig.VERSION_NAME,
+    private val clockMillis: () -> Long = { System.currentTimeMillis() }
 ) {
     private val _state = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Hidden)
     val state: StateFlow<AppUpdateUiState> = _state.asStateFlow()
@@ -75,6 +76,8 @@ class UpdateChecker(
     private val hasStartedStartupCheck = AtomicBoolean(false)
     @Volatile
     private var lastStartupCheckFailed = false
+    @Volatile
+    private var lastCheckCompletedAtMs = 0L
     private var dismissedVersionCodeInSession: Int? = null
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
@@ -102,6 +105,35 @@ class UpdateChecker(
         }
         if (checkJob?.isActive == true) {
             return checkJob
+        }
+        val effectiveSlug = repoSlug.trim().ifBlank { GitHubRepositoryConfig.defaultRepoSlug() }
+        val job = scope.launch {
+            runCheck(repoSlug = effectiveSlug, isManual = false)
+        }
+        checkJob = job
+        return job
+    }
+
+    /**
+     * Checks for new APK releases on foreground resume if either the startup check failed
+     * or enough time has elapsed since the previous check, while respecting session dismissals.
+     */
+    fun recheckOnResumeIfStale(
+        scope: CoroutineScope,
+        repoSlug: String,
+        minIntervalMs: Long = DEFAULT_RESUME_RECHECK_INTERVAL_MS
+    ): Job? {
+        if (!hasStartedStartupCheck.get()) return null
+        val current = _state.value
+        if (current is AppUpdateUiState.Downloading || current is AppUpdateUiState.Verifying) {
+            return downloadJob
+        }
+        if (checkJob?.isActive == true) {
+            return checkJob
+        }
+        val isStale = lastCheckCompletedAtMs > 0L && (clockMillis() - lastCheckCompletedAtMs) >= minIntervalMs
+        if (!lastStartupCheckFailed && !isStale) {
+            return null
         }
         val effectiveSlug = repoSlug.trim().ifBlank { GitHubRepositoryConfig.defaultRepoSlug() }
         val job = scope.launch {
@@ -150,6 +182,7 @@ class UpdateChecker(
         when (val result = releaseService.fetchLatestUpdate(config)) {
             is ReleaseEvaluationResult.UpdateAvailable -> {
                 lastStartupCheckFailed = false
+                lastCheckCompletedAtMs = clockMillis()
                 _latestAvailableRelease.value = result.release
                 val shouldSuppressOptional = !isManual &&
                     dismissedVersionCodeInSession == result.release.versionCode
@@ -161,6 +194,7 @@ class UpdateChecker(
             is ReleaseEvaluationResult.UpToDate,
             is ReleaseEvaluationResult.NoPublishedRelease -> {
                 lastStartupCheckFailed = false
+                lastCheckCompletedAtMs = clockMillis()
                 _latestAvailableRelease.value = null
                 if (isManual) {
                     _state.value = AppUpdateUiState.UpToDate(
@@ -172,6 +206,7 @@ class UpdateChecker(
 
             is ReleaseEvaluationResult.MissingApkAsset -> {
                 lastStartupCheckFailed = false
+                lastCheckCompletedAtMs = clockMillis()
                 _latestAvailableRelease.value = null
                 if (isManual) {
                     _state.value = AppUpdateUiState.Error(
@@ -183,6 +218,7 @@ class UpdateChecker(
 
             is ReleaseEvaluationResult.InvalidMetadata -> {
                 lastStartupCheckFailed = false
+                lastCheckCompletedAtMs = clockMillis()
                 _latestAvailableRelease.value = null
                 if (isManual) {
                     _state.value = AppUpdateUiState.Error(
@@ -194,6 +230,7 @@ class UpdateChecker(
 
             is ReleaseEvaluationResult.Failure -> {
                 lastStartupCheckFailed = true
+                lastCheckCompletedAtMs = clockMillis()
                 if (isManual) {
                     _state.value = AppUpdateUiState.Error(
                         message = formatCheckFailure(result.error),
@@ -370,5 +407,9 @@ class UpdateChecker(
             "Download cancelled."
         is ApkDownloadFailure.Unexpected ->
             failure.message
+    }
+
+    companion object {
+        const val DEFAULT_RESUME_RECHECK_INTERVAL_MS = 15 * 60 * 1000L
     }
 }

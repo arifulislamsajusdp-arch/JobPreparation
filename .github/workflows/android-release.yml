@@ -19,16 +19,85 @@ permissions:
 
 jobs:
   build:
-    name: Build & Publish Android APK
+    name: Smart OTA Content & APK Distribution
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout
+      # 1. Checkout with previous commit so we can detect content-only vs app-code changes
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # 1.5 Smart Dual-Track Classifier (Content-Only OTA skips APK rebuild & tester email spam)
+      - name: Classify Push Scope (Content OTA vs App Build)
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+            echo "mode=full_release" >> "$GITHUB_OUTPUT"
+            echo "Manual dispatch or tag push detected -> running full APK build & distribution."
+            exit 0
+          fi
+
+          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+            echo "mode=full_release" >> "$GITHUB_OUTPUT"
+            echo "Initial commit -> running full APK build & distribution."
+            exit 0
+          fi
+
+          CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD)
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          NEEDS_APK="false"
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              docs/*|*.md|.gitignore)
+                ;;
+              *)
+                NEEDS_APK="true"
+                break
+                ;;
+            esac
+          done <<< "$CHANGED_FILES"
+
+          if [ "$NEEDS_APK" = "true" ]; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+            echo "mode=full_release" >> "$GITHUB_OUTPUT"
+            echo "App code or config changed -> building APK, distributing to Firebase testers & publishing Release."
+          else
+            echo "build_apk=false" >> "$GITHUB_OUTPUT"
+            echo "mode=content_only" >> "$GITHUB_OUTPUT"
+            echo "Only docs/question bank changed -> validating OTA JSON only (no APK rebuild needed!)."
+          fi
+
+      # 1.6 Fast OTA Question Bank JSON Schema Validation (runs when docs/questions_sync_template.json exists)
+      - name: Validate Question Bank OTA JSON
+        run: |
+          if [ -f docs/questions_sync_template.json ]; then
+            python3 - <<'PY'
+          import json, sys
+          with open("docs/questions_sync_template.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          assert isinstance(data.get("version"), int) and data["version"] >= 1, "version must be integer >= 1"
+          questions = data.get("questions", [])
+          formulas = data.get("formulas", [])
+          assert isinstance(questions, list), "questions must be a list"
+          assert isinstance(formulas, list), "formulas must be a list"
+          for q in questions:
+              assert q.get("id") and q.get("questionBn") and q.get("answerBn"), f"Invalid question entry: {q}"
+          for fm in formulas:
+              assert fm.get("id") and fm.get("titleBn") and fm.get("formulaEn"), f"Invalid formula entry: {fm}"
+          print(f"Validated docs/questions_sync_template.json (v{data['version']}): {len(questions)} questions, {len(formulas)} formulas.")
+          PY
+          fi
 
       # 2. Java (JDK 21 matches AGP 9.1.1 / Gradle 9.3.1 / compileSdk 36)
       - name: Setup JDK 21
+        if: steps.scope.outputs.build_apk == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,10 +105,12 @@ jobs:
 
       # 3. Gradle
       - name: Setup Gradle
+        if: steps.scope.outputs.build_apk == 'true'
         uses: gradle/actions/setup-gradle@v4
 
       # 3.5 Optional Firebase Config (decodes secret when app/google-services.json isn't committed)
       - name: Setup Google Services Config
+        if: steps.scope.outputs.build_apk == 'true'
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
@@ -54,6 +125,7 @@ jobs:
       # 3.6 Compute monotonically increasing versionCode & release tag so every push triggers in-app updates
       - name: Compute Release Version & Tag
         id: ver
+        if: steps.scope.outputs.build_apk == 'true'
         run: |
           RUN_NUM="${{ github.run_number }}"
           VERSION_CODE=$((2 + RUN_NUM))
@@ -79,6 +151,7 @@ jobs:
 
       # 4. Debug Keystore (restore consistent SHA-1 first so Google Sign-In works)
       - name: Setup Debug Keystore
+        if: steps.scope.outputs.build_apk == 'true'
         run: |
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             echo "Decoding project debug.keystore.base64..."
@@ -101,6 +174,7 @@ jobs:
       # 5. Validate & Decode Release Signing Secrets
       - name: Setup Release Keystore
         id: release_signing
+        if: steps.scope.outputs.build_apk == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -117,6 +191,7 @@ jobs:
 
       # 6. Build Universal Debug APK
       - name: Build Debug APK
+        if: steps.scope.outputs.build_apk == 'true'
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
@@ -125,7 +200,7 @@ jobs:
 
       # 7. Build Signed Universal Release APK
       - name: Build Signed Release APK
-        if: steps.release_signing.outputs.ready == 'true'
+        if: steps.scope.outputs.build_apk == 'true' && steps.release_signing.outputs.ready == 'true'
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -136,6 +211,7 @@ jobs:
       # 8. Package APKs & Generate Release Update Metadata (SHA-256 + exact versionCode)
       - name: Prepare APK Files and Release Metadata
         id: pkg
+        if: steps.scope.outputs.build_apk == 'true'
         run: |
           mkdir -p output
 
@@ -191,6 +267,7 @@ jobs:
 
       # 9. Upload Artifacts
       - name: Upload APK Artifacts
+        if: steps.scope.outputs.build_apk == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: NetViva-Pro-APK
@@ -200,9 +277,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # 10. Firebase App Distribution (Automatically emails testers in your tester group on every push)
+      # 10. Firebase App Distribution (Automatically uploads APK + emails testers with ZERO manual import)
       - name: Prepare Firebase App Distribution Inputs
         id: firebase_dist
+        if: steps.scope.outputs.build_apk == 'true'
         env:
           SECRET_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
           SECRET_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
@@ -214,33 +292,62 @@ jobs:
             APP_ID=$(python3 -c 'import json; d=json.load(open("app/google-services.json")); print(d["client"][0]["client_info"]["mobilesdk_app_id"])' 2>/dev/null || true)
           fi
           GROUP_NAME="${SECRET_TESTER_GROUP:-testers}"
+          SA_FILE="${RUNNER_TEMP}/firebase-sa.json"
+          rm -f "$SA_FILE"
+
           echo "app_id=${APP_ID}" >> "$GITHUB_OUTPUT"
           echo "groups=${GROUP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sa_file=${SA_FILE}" >> "$GITHUB_OUTPUT"
+
           if [ -n "$APP_ID" ] && [ -n "$SECRET_SA_JSON" ]; then
-            echo "mode=service_account" >> "$GITHUB_OUTPUT"
+            if python3 - <<'PY' "$SA_FILE"
+          import base64, json, os, sys
+          raw = os.environ.get("SECRET_SA_JSON", "").strip()
+          out_path = sys.argv[1]
+          parsed = None
+          try:
+              parsed = json.loads(raw)
+          except Exception:
+              try:
+                  decoded = base64.b64decode("".join(raw.splitlines())).decode("utf-8")
+                  parsed = json.loads(decoded)
+              except Exception:
+                  parsed = None
+          if not isinstance(parsed, dict) or not parsed.get("private_key") or not parsed.get("client_email"):
+              sys.exit(1)
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(parsed, f)
+          PY
+            then
+              echo "mode=service_account" >> "$GITHUB_OUTPUT"
+            else
+              rm -f "$SA_FILE"
+              echo "mode=invalid_sa" >> "$GITHUB_OUTPUT"
+              echo "::error title=Invalid Firebase Service Account JSON::FIREBASE_SERVICE_ACCOUNT_JSON secret is malformed. Paste the full Google Cloud service account JSON key (or its base64)."
+            fi
           elif [ -n "$APP_ID" ] && [ -n "$SECRET_TOKEN" ]; then
             echo "mode=token" >> "$GITHUB_OUTPUT"
           else
             echo "mode=skip" >> "$GITHUB_OUTPUT"
             if [ -n "$SECRET_TESTER_GROUP" ]; then
-              echo "::warning title=Firebase Tester Email Skipped::FIREBASE_TESTER_GROUP ('$SECRET_TESTER_GROUP') is configured, but FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_TOKEN) is missing from GitHub Secrets. Add FIREBASE_SERVICE_ACCOUNT_JSON so testers receive automatic emails!"
+              echo "::warning title=Firebase Tester Email Skipped::FIREBASE_TESTER_GROUP ('$SECRET_TESTER_GROUP') is configured, but FIREBASE_SERVICE_ACCOUNT_JSON is missing from GitHub Secrets. Add it once so Firebase uploads APKs and emails testers automatically on every push!"
             else
-              echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_TOKEN) secret not set — skipping Firebase App Distribution upload."
+              echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON secret not set — skipping automatic Firebase App Distribution upload."
             fi
           fi
 
       - name: Upload APK to Firebase App Distribution (Service Account)
-        if: steps.firebase_dist.outputs.mode == 'service_account'
+        if: steps.scope.outputs.build_apk == 'true' && steps.firebase_dist.outputs.mode == 'service_account'
         uses: wzieba/Firebase-Distribution-Github-Action@v1
         with:
           appId: ${{ steps.firebase_dist.outputs.app_id }}
-          serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          serviceCredentialsFile: ${{ steps.firebase_dist.outputs.sa_file }}
           groups: ${{ steps.firebase_dist.outputs.groups }}
           releaseNotes: "NetViva Pro v${{ steps.pkg.outputs.version_name }} (Build ${{ steps.pkg.outputs.version_code }})"
           file: output/${{ steps.pkg.outputs.primary_apk }}
 
       - name: Upload APK to Firebase App Distribution (CLI Token)
-        if: steps.firebase_dist.outputs.mode == 'token'
+        if: steps.scope.outputs.build_apk == 'true' && steps.firebase_dist.outputs.mode == 'token'
         uses: wzieba/Firebase-Distribution-Github-Action@v1
         with:
           appId: ${{ steps.firebase_dist.outputs.app_id }}
@@ -249,8 +356,9 @@ jobs:
           releaseNotes: "NetViva Pro v${{ steps.pkg.outputs.version_name }} (Build ${{ steps.pkg.outputs.version_code }})"
           file: output/${{ steps.pkg.outputs.primary_apk }}
 
-      # 11. Publish GitHub Release (Powers automatic in-app update dialog & notification on main push + tags)
+      # 11. Publish GitHub Release (Powers automatic in-app update dialog & notification)
       - name: Publish GitHub Release
+        if: steps.scope.outputs.build_apk == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.pkg.outputs.release_tag }}
@@ -267,6 +375,7 @@ jobs:
       # 12. Optional Direct Gmail Notification (if Gmail secrets are also configured)
       - name: Check Gmail notification secrets
         id: gmail_check
+        if: steps.scope.outputs.build_apk == 'true'
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USERNAME }}
           GMAIL_PASS: ${{ secrets.GMAIL_APP_PASSWORD }}
@@ -276,11 +385,10 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Gmail secrets not set — Firebase App Distribution handles tester emails when FIREBASE_SERVICE_ACCOUNT_JSON is configured."
           fi
 
       - name: Send Update Notification to All Users via Gmail
-        if: steps.gmail_check.outputs.ready == 'true'
+        if: steps.scope.outputs.build_apk == 'true' && steps.gmail_check.outputs.ready == 'true'
         uses: dawidd6/action-send-mail@v3
         with:
           server_address: smtp.gmail.com
@@ -304,31 +412,37 @@ jobs:
             ধন্যবাদ,
             NetViva Pro টিম
 
-      # 12.5 Write Delivery Summary so missing secrets are immediately visible in Actions UI
+      # 12.5 Write Delivery Summary so missing secrets or OTA-only runs are immediately clear
       - name: Write Build & Delivery Summary
         if: always()
         run: |
           {
-            echo "### NetViva Pro Release Summary"
+            echo "### NetViva Pro Automation Summary"
             echo ""
-            echo "| Channel | Status | Details |"
-            echo "|---|---|---|"
-            echo "| **APK Build** | Published | \`${{ steps.pkg.outputs.primary_apk }}\` (v${{ steps.pkg.outputs.version_name }}, Build ${{ steps.pkg.outputs.version_code }}) |"
-            echo "| **GitHub Release** | Published | [${{ steps.pkg.outputs.release_tag }}](https://github.com/${{ github.repository }}/releases/latest) |"
-            if [ "${{ steps.firebase_dist.outputs.mode }}" = "skip" ]; then
-              echo "| **Firebase App Distribution** | **SKIPPED** | Add \`FIREBASE_SERVICE_ACCOUNT_JSON\` (or \`FIREBASE_TOKEN\`) to GitHub Secrets to email group \`${{ steps.firebase_dist.outputs.groups }}\` |"
+            if [ "${{ steps.scope.outputs.build_apk }}" = "false" ]; then
+              echo "- **Track**: **Content-Only OTA Sync** (Zero APK rebuild)"
+              echo "- **Result**: \`docs/questions_sync_template.json\` validated. Installed phones silently fetch updated questions/formulas with no APK reinstall required."
+              echo "- **Firebase Tester Email**: Intentionally skipped (no APK change)."
             else
-              echo "| **Firebase App Distribution** | **Sent** | Distributed to tester group \`${{ steps.firebase_dist.outputs.groups }}\` |"
-            fi
-            if [ "${{ steps.gmail_check.outputs.ready }}" = "true" ]; then
-              echo "| **Direct Gmail SMTP** | **Sent** | Notification emailed via \`GMAIL_USERNAME\` |"
-            else
-              echo "| **Direct Gmail SMTP** | Skipped | Optional (\`GMAIL_USERNAME\`, \`GMAIL_APP_PASSWORD\`, \`USER_EMAILS\` not set) |"
+              echo "| Channel | Status | Details |"
+              echo "|---|---|---|"
+              echo "| **APK Build** | Published | \`${{ steps.pkg.outputs.primary_apk }}\` (v${{ steps.pkg.outputs.version_name }}, Build ${{ steps.pkg.outputs.version_code }}) |"
+              echo "| **GitHub Release** | Published | [${{ steps.pkg.outputs.release_tag }}](https://github.com/${{ github.repository }}/releases/latest) |"
+              if [ "${{ steps.firebase_dist.outputs.mode }}" = "service_account" ] || [ "${{ steps.firebase_dist.outputs.mode }}" = "token" ]; then
+                echo "| **Firebase App Distribution** | **Sent Automatically** | Uploaded to Firebase & emailed group \`${{ steps.firebase_dist.outputs.groups }}\` |"
+              elif [ "${{ steps.firebase_dist.outputs.mode }}" = "invalid_sa" ]; then
+                echo "| **Firebase App Distribution** | **INVALID SECRET** | \`FIREBASE_SERVICE_ACCOUNT_JSON\` is malformed — re-paste the full Service Account JSON |"
+              else
+                echo "| **Firebase App Distribution** | **SKIPPED** | Add \`FIREBASE_SERVICE_ACCOUNT_JSON\` once to GitHub Secrets to auto-email group \`${{ steps.firebase_dist.outputs.groups }}\` |"
+              fi
+              if [ "${{ steps.gmail_check.outputs.ready }}" = "true" ]; then
+                echo "| **Direct Gmail SMTP** | **Sent** | Notification emailed via \`GMAIL_USERNAME\` |"
+              fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       # 13. Cleanup
-      - name: Cleanup Signing Files
+      - name: Cleanup Signing & Credential Files
         if: always()
         run: |
-          rm -f debug.keystore my-upload-key.jks
+          rm -f debug.keystore my-upload-key.jks "${RUNNER_TEMP}/firebase-sa.json"

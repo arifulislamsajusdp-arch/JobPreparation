@@ -580,4 +580,67 @@ class GitHubApkUpdaterTest {
         checker.recheckIfPreviouslyFailed(this, defaultConfig.slug)?.join()
         assertEquals(2, hitCount.get())
     }
+
+    // Case 13: Cooldown-throttled foreground resume picks up new releases without nagging dismissed ones
+    @Test
+    fun `13_cooldown_resume_recheck_picks_up_new_release_and_respects_dismissal`() = runTest {
+        val hitCount = AtomicInteger(0)
+        var publishedVersion = 5
+        var fakeNowMs = 1_000_000L
+        val sha = sha256Hex("apk-payload".toByteArray())
+
+        server.createContext("/repos/arifulislamsajusdp-arch/JobPreparation/releases/latest") { exchange ->
+            hitCount.incrementAndGet()
+            val body = """
+                {
+                  "tag_name": "v1.$publishedVersion.0",
+                  "name": "v1.$publishedVersion.0",
+                  "body": "<!-- NETVIVA_RELEASE_METADATA {\"applicationId\":\"com.aistudio.netviva.qrxkmp\",\"versionName\":\"1.$publishedVersion.0\",\"versionCode\":$publishedVersion,\"apkAssetName\":\"NetViva-Pro-Release.apk\",\"sha256\":\"$sha\"} -->",
+                  "html_url": "$baseUrl/releases/v1.$publishedVersion.0",
+                  "draft": false,
+                  "prerelease": false,
+                  "assets": [
+                    {"name": "NetViva-Pro-Release.apk", "browser_download_url": "$baseUrl/apk/v$publishedVersion.apk", "size": 11}
+                  ]
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+
+        val checker = UpdateChecker(
+            releaseService = newService(),
+            apkDownloader = newDownloader(),
+            canRequestPackageInstalls = { true },
+            expectedApplicationId = defaultConfig.expectedApplicationId,
+            currentVersionCode = 5,
+            currentVersionName = "1.5.0",
+            clockMillis = { fakeNowMs }
+        )
+
+        // Initial launch finds v5 (UpToDate)
+        checker.checkOnAppStart(this, defaultConfig.slug)?.join()
+        assertEquals(1, hitCount.get())
+        assertEquals(AppUpdateUiState.Hidden, checker.state.value)
+
+        // Resume within cooldown (5 mins) skips redundant check
+        fakeNowMs += 5 * 60 * 1000L
+        checker.recheckOnResumeIfStale(this, defaultConfig.slug)?.join()
+        assertEquals(1, hitCount.get())
+
+        // After cooldown (16 mins later), a newly pushed v8 release is picked up automatically
+        publishedVersion = 8
+        fakeNowMs += 16 * 60 * 1000L
+        checker.recheckOnResumeIfStale(this, defaultConfig.slug)?.join()
+        assertEquals(2, hitCount.get())
+        assertTrue(checker.state.value is AppUpdateUiState.UpdateAvailable)
+
+        // User dismisses v8 for this session -> subsequent stale check does NOT re-show v8
+        checker.dismissForSession()
+        assertEquals(AppUpdateUiState.Hidden, checker.state.value)
+        fakeNowMs += 16 * 60 * 1000L
+        checker.recheckOnResumeIfStale(this, defaultConfig.slug)?.join()
+        assertEquals(3, hitCount.get())
+        assertEquals(AppUpdateUiState.Hidden, checker.state.value)
+    }
 }
