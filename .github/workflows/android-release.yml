@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release version tag (e.g. v1.0.1)'
-        required: true
-        default: 'v1.0.1'
+        description: 'Release version tag (e.g. v1.0.2)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -50,6 +50,32 @@ jobs:
           if [ ! -f app/google-services.json ]; then
             echo "::warning::app/google-services.json not found. App will still open safely in Offline Study Mode; commit app/google-services.json or add GOOGLE_SERVICES_JSON_BASE64 secret to enable Google Sign-In."
           fi
+
+      # 3.6 Compute monotonically increasing versionCode & release tag so every push triggers in-app updates
+      - name: Compute Release Version & Tag
+        id: ver
+        run: |
+          RUN_NUM="${{ github.run_number }}"
+          VERSION_CODE=$((2 + RUN_NUM))
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
+            VERSION_NAME="${RELEASE_TAG#v}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+            VERSION_NAME="${RELEASE_TAG#v}"
+          else
+            VERSION_NAME="1.0.${RUN_NUM}"
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+
+          echo "NETVIVA_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "NETVIVA_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "NETVIVA_RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Computed build version: ${VERSION_NAME} (versionCode=${VERSION_CODE}, tag=${RELEASE_TAG})"
 
       # 4. Debug Keystore (restore consistent SHA-1 first so Google Sign-In works)
       - name: Setup Debug Keystore
@@ -107,7 +133,7 @@ jobs:
         run: |
           ./gradlew assembleRelease --no-daemon
 
-      # 8. Package APKs & Generate Release Update Metadata (SHA-256 + versionCode)
+      # 8. Package APKs & Generate Release Update Metadata (SHA-256 + exact versionCode)
       - name: Prepare APK Files and Release Metadata
         id: pkg
         run: |
@@ -122,23 +148,17 @@ jobs:
           fi
 
           APP_ID=$(grep -E 'applicationId\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
-          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE="${NETVIVA_VERSION_CODE}"
+          VERSION_NAME="${NETVIVA_VERSION_NAME}"
+          RELEASE_TAG="${NETVIVA_RELEASE_TAG}"
           APK_SHA256=$(sha256sum "output/${PRIMARY_APK}" | awk '{print $1}')
           APK_SIZE=$(wc -c < "output/${PRIMARY_APK}" | tr -d ' ')
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.release_tag }}" ]; then
-            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            RELEASE_TAG="${{ github.ref_name }}"
-          else
-            RELEASE_TAG="v${VERSION_NAME}"
-          fi
 
           echo "primary_apk=${PRIMARY_APK}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
 
           cat <<EOF > output/release-metadata.json
           {
@@ -202,7 +222,11 @@ jobs:
             echo "mode=token" >> "$GITHUB_OUTPUT"
           else
             echo "mode=skip" >> "$GITHUB_OUTPUT"
-            echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_TOKEN) secret not set — skipping Firebase App Distribution upload."
+            if [ -n "$SECRET_TESTER_GROUP" ]; then
+              echo "::warning title=Firebase Tester Email Skipped::FIREBASE_TESTER_GROUP ('$SECRET_TESTER_GROUP') is configured, but FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_TOKEN) is missing from GitHub Secrets. Add FIREBASE_SERVICE_ACCOUNT_JSON so testers receive automatic emails!"
+            else
+              echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_TOKEN) secret not set — skipping Firebase App Distribution upload."
+            fi
           fi
 
       - name: Upload APK to Firebase App Distribution (Service Account)
@@ -252,7 +276,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Gmail secrets not set — Firebase App Distribution handles tester emails when configured."
+            echo "Gmail secrets not set — Firebase App Distribution handles tester emails when FIREBASE_SERVICE_ACCOUNT_JSON is configured."
           fi
 
       - name: Send Update Notification to All Users via Gmail
@@ -279,6 +303,29 @@ jobs:
 
             ধন্যবাদ,
             NetViva Pro টিম
+
+      # 12.5 Write Delivery Summary so missing secrets are immediately visible in Actions UI
+      - name: Write Build & Delivery Summary
+        if: always()
+        run: |
+          {
+            echo "### NetViva Pro Release Summary"
+            echo ""
+            echo "| Channel | Status | Details |"
+            echo "|---|---|---|"
+            echo "| **APK Build** | Published | \`${{ steps.pkg.outputs.primary_apk }}\` (v${{ steps.pkg.outputs.version_name }}, Build ${{ steps.pkg.outputs.version_code }}) |"
+            echo "| **GitHub Release** | Published | [${{ steps.pkg.outputs.release_tag }}](https://github.com/${{ github.repository }}/releases/latest) |"
+            if [ "${{ steps.firebase_dist.outputs.mode }}" = "skip" ]; then
+              echo "| **Firebase App Distribution** | **SKIPPED** | Add \`FIREBASE_SERVICE_ACCOUNT_JSON\` (or \`FIREBASE_TOKEN\`) to GitHub Secrets to email group \`${{ steps.firebase_dist.outputs.groups }}\` |"
+            else
+              echo "| **Firebase App Distribution** | **Sent** | Distributed to tester group \`${{ steps.firebase_dist.outputs.groups }}\` |"
+            fi
+            if [ "${{ steps.gmail_check.outputs.ready }}" = "true" ]; then
+              echo "| **Direct Gmail SMTP** | **Sent** | Notification emailed via \`GMAIL_USERNAME\` |"
+            else
+              echo "| **Direct Gmail SMTP** | Skipped | Optional (\`GMAIL_USERNAME\`, \`GMAIL_APP_PASSWORD\`, \`USER_EMAILS\` not set) |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # 13. Cleanup
       - name: Cleanup Signing Files

@@ -73,6 +73,8 @@ class UpdateChecker(
     val latestAvailableRelease: StateFlow<ValidatedReleaseUpdate?> = _latestAvailableRelease.asStateFlow()
 
     private val hasStartedStartupCheck = AtomicBoolean(false)
+    @Volatile
+    private var lastStartupCheckFailed = false
     private var dismissedVersionCodeInSession: Int? = null
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
@@ -86,6 +88,27 @@ class UpdateChecker(
             runCheck(repoSlug = effectiveSlug, isManual = false)
         }
         return checkJob
+    }
+
+    /**
+     * Retries an automatic release check on foreground resume only if the initial startup check
+     * failed (for example when the device was offline on launch) and no active download is running.
+     */
+    fun recheckIfPreviouslyFailed(scope: CoroutineScope, repoSlug: String): Job? {
+        if (!lastStartupCheckFailed) return null
+        val current = _state.value
+        if (current is AppUpdateUiState.Downloading || current is AppUpdateUiState.Verifying) {
+            return downloadJob
+        }
+        if (checkJob?.isActive == true) {
+            return checkJob
+        }
+        val effectiveSlug = repoSlug.trim().ifBlank { GitHubRepositoryConfig.defaultRepoSlug() }
+        val job = scope.launch {
+            runCheck(repoSlug = effectiveSlug, isManual = false)
+        }
+        checkJob = job
+        return job
     }
 
     fun checkManually(scope: CoroutineScope, repoSlug: String): Job {
@@ -126,6 +149,7 @@ class UpdateChecker(
 
         when (val result = releaseService.fetchLatestUpdate(config)) {
             is ReleaseEvaluationResult.UpdateAvailable -> {
+                lastStartupCheckFailed = false
                 _latestAvailableRelease.value = result.release
                 val shouldSuppressOptional = !isManual &&
                     dismissedVersionCodeInSession == result.release.versionCode
@@ -136,6 +160,7 @@ class UpdateChecker(
 
             is ReleaseEvaluationResult.UpToDate,
             is ReleaseEvaluationResult.NoPublishedRelease -> {
+                lastStartupCheckFailed = false
                 _latestAvailableRelease.value = null
                 if (isManual) {
                     _state.value = AppUpdateUiState.UpToDate(
@@ -146,6 +171,7 @@ class UpdateChecker(
             }
 
             is ReleaseEvaluationResult.MissingApkAsset -> {
+                lastStartupCheckFailed = false
                 _latestAvailableRelease.value = null
                 if (isManual) {
                     _state.value = AppUpdateUiState.Error(
@@ -156,6 +182,7 @@ class UpdateChecker(
             }
 
             is ReleaseEvaluationResult.InvalidMetadata -> {
+                lastStartupCheckFailed = false
                 _latestAvailableRelease.value = null
                 if (isManual) {
                     _state.value = AppUpdateUiState.Error(
@@ -166,6 +193,7 @@ class UpdateChecker(
             }
 
             is ReleaseEvaluationResult.Failure -> {
+                lastStartupCheckFailed = true
                 if (isManual) {
                     _state.value = AppUpdateUiState.Error(
                         message = formatCheckFailure(result.error),

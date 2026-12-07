@@ -1,8 +1,10 @@
 package com.example.data.local
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,7 +16,10 @@ import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore by preferencesDataStore(name = "netviva_settings")
+private val Context.dataStore by preferencesDataStore(
+    name = "netviva_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 data class PersistedAuthSession(
     val isLoggedIn: Boolean = false,
@@ -67,6 +72,10 @@ class ThemePreferences(context: Context) {
 
     val syncedVersionFlow: Flow<Int> = appContext.dataStore.data.map { prefs ->
         prefs[KEY_SYNCED_VERSION] ?: 1
+    }
+
+    val notificationPromptedFlow: Flow<Boolean> = appContext.dataStore.data.map { prefs ->
+        prefs[KEY_NOTIFICATION_PROMPTED] ?: false
     }
 
     suspend fun saveAuthSession(user: FirebaseUser) {
@@ -135,6 +144,12 @@ class ThemePreferences(context: Context) {
         }
     }
 
+    suspend fun markNotificationPrompted() {
+        appContext.dataStore.edit { prefs ->
+            prefs[KEY_NOTIFICATION_PROMPTED] = true
+        }
+    }
+
     private companion object {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
@@ -147,5 +162,6 @@ class ThemePreferences(context: Context) {
         val KEY_GITHUB_REPO = stringPreferencesKey("github_repo_slug")
         val KEY_DISMISSED_RELEASE_TAG = stringPreferencesKey("dismissed_release_tag")
         val KEY_SYNCED_VERSION = intPreferencesKey("synced_version")
+        val KEY_NOTIFICATION_PROMPTED = booleanPreferencesKey("notification_prompted")
     }
 }

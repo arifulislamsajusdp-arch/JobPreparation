@@ -7,7 +7,6 @@ import com.example.data.local.QuestionType
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -100,9 +99,7 @@ class GitHubSyncService {
         .followRedirects(false)
         .build()
 
-    private val moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
+    private val moshi = Moshi.Builder().build()
 
     private val manifestAdapter = moshi.adapter(GitHubSyncManifest::class.java)
     private val releaseAdapter = moshi.adapter(GitHubReleaseResponse::class.java)

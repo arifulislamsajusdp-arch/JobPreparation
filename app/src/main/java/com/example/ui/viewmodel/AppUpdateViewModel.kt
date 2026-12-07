@@ -42,6 +42,14 @@ class AppUpdateViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun recheckOnResumeIfNeeded() {
+        viewModelScope.launch {
+            val savedRepo = themePrefs.githubRepoFlow.first().trim()
+            val effectiveRepo = savedRepo.ifBlank { GitHubRepositoryConfig.defaultRepoSlug() }
+            updateChecker.recheckIfPreviouslyFailed(viewModelScope, effectiveRepo)
+        }
+    }
+
     fun checkManually(repoInput: String = "") {
         viewModelScope.launch {
             val savedRepo = themePrefs.githubRepoFlow.first().trim()

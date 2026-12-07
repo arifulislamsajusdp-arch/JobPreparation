@@ -104,7 +104,7 @@ object UpdateNotificationHelper {
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -141,7 +141,7 @@ object UpdateNotificationHelper {
 
         val body = "GitHub প্রশ্নভাণ্ডার v$remoteVersion সিঙ্ক হয়েছে ($questionCount টি প্রশ্ন, $formulaCount টি ফর্মুলা)।"
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("নতুন প্রশ্ন ও ফর্মুলা আপডেট হয়েছে")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

@@ -524,4 +524,60 @@ class GitHubApkUpdaterTest {
             ?: File("app/src/main/res/xml/apk_update_paths.xml").readText()
         assertTrue(pathsText.contains("apk_updates"))
     }
+
+    // Case 12: Offline startup check recovers on resume without spamming healthy launches
+    @Test
+    fun `12_offline_startup_recovers_on_resume_while_healthy_launch_stays_single_check`() = runTest {
+        val hitCount = AtomicInteger(0)
+        var simulateOffline = true
+        val sha = sha256Hex("apk-v7".toByteArray())
+
+        server.createContext("/repos/arifulislamsajusdp-arch/JobPreparation/releases/latest") { exchange ->
+            val attempt = hitCount.incrementAndGet()
+            if (simulateOffline && attempt == 1) {
+                exchange.sendResponseHeaders(503, 0)
+                exchange.responseBody.close()
+                return@createContext
+            }
+            val body = """
+                {
+                  "tag_name": "v1.7.0",
+                  "name": "v1.7.0",
+                  "body": "<!-- NETVIVA_RELEASE_METADATA {\"applicationId\":\"com.aistudio.netviva.qrxkmp\",\"versionName\":\"1.7.0\",\"versionCode\":7,\"apkAssetName\":\"NetViva-Pro-Release.apk\",\"sha256\":\"$sha\"} -->",
+                  "html_url": "$baseUrl/releases/v1.7.0",
+                  "draft": false,
+                  "prerelease": false,
+                  "assets": [
+                    {"name": "NetViva-Pro-Release.apk", "browser_download_url": "$baseUrl/apk/v7.apk", "size": 6}
+                  ]
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+
+        val checker = UpdateChecker(
+            releaseService = newService(),
+            apkDownloader = newDownloader(),
+            canRequestPackageInstalls = { true },
+            expectedApplicationId = defaultConfig.expectedApplicationId,
+            currentVersionCode = 5,
+            currentVersionName = "1.5.0"
+        )
+
+        // First startup check hits HTTP 503 failure -> state stays Hidden
+        checker.checkOnAppStart(this, defaultConfig.slug)?.join()
+        assertEquals(1, hitCount.get())
+        assertEquals(AppUpdateUiState.Hidden, checker.state.value)
+
+        // Device regains connectivity and resumes -> recheckIfPreviouslyFailed recovers
+        simulateOffline = false
+        checker.recheckIfPreviouslyFailed(this, defaultConfig.slug)?.join()
+        assertEquals(2, hitCount.get())
+        assertTrue(checker.state.value is AppUpdateUiState.UpdateAvailable)
+
+        // Subsequent resume calls do NOT trigger extra network requests once succeeded
+        checker.recheckIfPreviouslyFailed(this, defaultConfig.slug)?.join()
+        assertEquals(2, hitCount.get())
+    }
 }

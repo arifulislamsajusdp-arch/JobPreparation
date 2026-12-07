@@ -1,7 +1,6 @@
 package com.example.data.sync
 
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -23,9 +22,7 @@ class GitHubReleaseService(
     private val apiBaseUrl: String = GitHubRepositoryConfig.DEFAULT_API_BASE_URL,
     private val allowLocalhostUrlsForTests: Boolean = false
 ) {
-    private val moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
+    private val moshi = Moshi.Builder().build()
 
     private val releaseAdapter = moshi.adapter(GitHubLatestReleaseDto::class.java)
 

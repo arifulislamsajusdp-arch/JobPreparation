@@ -3,7 +3,6 @@ package com.example.data.sync
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 @JsonClass(generateAdapter = true)
 data class GitHubLatestReleaseDto(
@@ -83,9 +82,7 @@ object ReleaseMetadataParser {
         setOf(RegexOption.IGNORE_CASE)
     )
 
-    private val moshi: Moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi = Moshi.Builder().build()
 
     private val manifestAdapter = moshi.adapter(ReleaseManifestDto::class.java)
 

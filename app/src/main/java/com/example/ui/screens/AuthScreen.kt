@@ -81,14 +81,16 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val currentLanguage = LocalAppLanguage.current
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isFirebaseConfigured) {
-        if (isFirebaseConfigured) {
+    LaunchedEffect(isFirebaseConfigured, credentialManager) {
+        if (isFirebaseConfigured && credentialManager != null) {
             AuthManager.attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -271,11 +273,20 @@ fun AuthScreen(
                 // Visible Interactive Google Sign-In Button
                 Button(
                     onClick = {
+                        val cm = credentialManager
+                        if (cm == null) {
+                            errorMessage = tr(
+                                currentLanguage,
+                                "এই ডিভাইসে Google Credential Manager পাওয়া যায়নি।",
+                                "Google Credential Manager is unavailable on this device."
+                            )
+                            return@Button
+                        }
                         errorMessage = null
                         isLoading = true
                         AuthManager.onGoogleSignInClicked(
                             context = context,
-                            credentialManager = credentialManager,
+                            credentialManager = cm,
                             scope = scope,
                             onAuthSuccess = {
                                 isLoading = false

@@ -73,9 +73,10 @@ object AuthManager {
             onAuthSuccess()
             return
         }
-        val clientId = try {
+        val clientId = runCatching {
             context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
+        }.getOrNull()?.trim().orEmpty()
+        if (clientId.isBlank() || clientId.startsWith("dummy_")) {
             onUnauthenticated()
             return
         }
@@ -117,10 +118,11 @@ object AuthManager {
             onAuthError("Firebase কনফিগার করা নেই (app/google-services.json ফাইলটি রিপোজিটরিতে যুক্ত করুন)।")
             return
         }
-        val clientId = try {
+        val clientId = runCatching {
             context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
-            onAuthError("Google Sign-In কনফিগারেশন পাওয়া যায়নি।")
+        }.getOrNull()?.trim().orEmpty()
+        if (clientId.isBlank() || clientId.startsWith("dummy_")) {
+            onAuthError("Google Sign-In কনফিগারেশন পাওয়া যায়নি (app/google-services.json পরীক্ষা করুন)।")
             return
         }
         val activity = context as? Activity

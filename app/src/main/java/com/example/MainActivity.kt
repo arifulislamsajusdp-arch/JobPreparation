@@ -1,7 +1,8 @@
 package com.example
 
+import android.Manifest
 import android.app.Activity
-import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,7 +73,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -226,12 +231,26 @@ fun NetVivaRootApp() {
     val persistedTheme by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val persistedLanguage by themePrefs.appLanguageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BN)
     val persistedSession by themePrefs.authSessionFlow.collectAsStateWithLifecycle(initialValue = null)
+    val notificationPrompted by themePrefs.notificationPromptedFlow.collectAsStateWithLifecycle(initialValue = true)
     val currentUser by AuthManager.authStateFlow(firebaseAuth)
         .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
+
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var autoLaunchedInstallerPath by remember { mutableStateOf<String?>(null) }
     var lastNotifiedReleaseCode by remember { mutableStateOf<Int?>(null) }
     var offlineStudyMode by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            latestAvailableRelease?.let { release ->
+                UpdateNotificationHelper.showAppUpdateNotification(context, release)
+            }
+        }
+    }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -265,6 +284,29 @@ fun NetVivaRootApp() {
     // Trigger startup release check once per app launch after initial UI renders
     LaunchedEffect(Unit) {
         updateViewModel.triggerStartupCheckOnce()
+    }
+
+    // Retry automatic check on foreground resume only when the initial startup check failed offline
+    DisposableEffect(lifecycleOwner, updateViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                updateViewModel.recheckOnResumeIfNeeded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Request POST_NOTIFICATIONS politely once on Android 13+ so OS update alerts can appear
+    LaunchedEffect(notificationPrompted) {
+        if (!notificationPrompted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            themePrefs.markNotificationPrompted()
+            if (!UpdateNotificationHelper.hasNotificationPermission(context)) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
     // Emit a one-shot Android system notification whenever a newer verified GitHub APK release is detected
@@ -420,10 +462,12 @@ private fun NetVivaMainShell(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
-    LaunchedEffect(currentUserId, firebaseAuth, firebaseUser) {
-        if (firebaseAuth != null && firebaseUser == null) {
+    LaunchedEffect(currentUserId, firebaseAuth, firebaseUser, credentialManager) {
+        if (firebaseAuth != null && firebaseUser == null && credentialManager != null) {
             AuthManager.attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -822,7 +866,12 @@ private fun NetVivaMainShell(
                 if (firebaseAuth != null) {
                     scope.launch {
                         themePrefs.clearAuthSession()
-                        AuthManager.signOut(credentialManager, scope)
+                        val cm = credentialManager
+                        if (cm != null) {
+                            AuthManager.signOut(cm, scope)
+                        } else {
+                            runCatching { firebaseAuth.signOut() }
+                        }
                     }
                 }
             }
