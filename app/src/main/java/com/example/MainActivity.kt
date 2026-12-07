@@ -1,11 +1,13 @@
 package com.example
 
+import android.app.Activity
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -84,12 +86,16 @@ import com.example.data.local.PersistedAuthSession
 import com.example.data.local.ThemePreferences
 import com.example.data.remote.AuthManager
 import com.example.data.remote.UserProgressRepository
+import com.example.data.sync.ApkInstaller
+import com.example.data.sync.AppUpdateUiState
 import com.example.data.sync.GitHubSyncService
 import com.example.data.sync.UpdateNotificationHelper
+import com.example.data.sync.ValidatedReleaseUpdate
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.FormulaLabScreen
+import com.example.ui.screens.InAppUpdateDialog
 import com.example.ui.screens.ProgressReportScreen
 import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.screens.SyncAndProfileSheet
@@ -103,6 +109,7 @@ import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.NetVivaTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.tr
+import com.example.ui.viewmodel.AppUpdateViewModel
 import com.example.ui.viewmodel.NetVivaViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.ui.viewmodel.UpdateNotificationEvent
@@ -203,11 +210,62 @@ internal fun resolveActiveAuthSession(
 fun NetVivaRootApp() {
     val context = LocalContext.current
     val themePrefs = remember(context) { ThemePreferences(context) }
+    val updateViewModel: AppUpdateViewModel = viewModel()
+    val updateUiState by updateViewModel.updateState.collectAsStateWithLifecycle()
+    val latestAvailableRelease by updateViewModel.latestAvailableRelease.collectAsStateWithLifecycle()
+
     val persistedTheme by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val persistedLanguage by themePrefs.appLanguageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BN)
     val persistedSession by themePrefs.authSessionFlow.collectAsStateWithLifecycle(initialValue = null)
     val currentUser by AuthManager.authStateFlow(Firebase.auth)
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+    var autoLaunchedInstallerPath by remember { mutableStateOf<String?>(null) }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        updateViewModel.onPermissionSettingsReturned()
+    }
+
+    val apkInstallerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_CANCELED) {
+            updateViewModel.onInstallerResult(null)
+        }
+    }
+
+    fun launchVerifiedApkInstaller(apkFile: java.io.File) {
+        if (!ApkInstaller.canRequestPackageInstalls(context)) {
+            updateViewModel.onPermissionSettingsReturned()
+            return
+        }
+        runCatching {
+            val installIntent = ApkInstaller.buildInstallIntent(context, apkFile)
+            apkInstallerLauncher.launch(installIntent)
+        }.onFailure { err ->
+            updateViewModel.onInstallerResult(
+                err.localizedMessage ?: "Unable to launch Android package installer."
+            )
+        }
+    }
+
+    // Trigger startup release check once per app launch after initial UI renders
+    LaunchedEffect(Unit) {
+        updateViewModel.triggerStartupCheckOnce()
+    }
+
+    // Auto-launch Android package installer once immediately after SHA-256 verification passes
+    LaunchedEffect(updateUiState) {
+        val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
+        if (ready != null && autoLaunchedInstallerPath != ready.apkFile.absolutePath) {
+            autoLaunchedInstallerPath = ready.apkFile.absolutePath
+            launchVerifiedApkInstaller(ready.apkFile)
+        } else if (updateUiState is AppUpdateUiState.Downloading) {
+            autoLaunchedInstallerPath = null
+        }
+    }
 
     LaunchedEffect(
         currentUser?.uid,
@@ -246,6 +304,8 @@ fun NetVivaRootApp() {
                 !activeSession.isLoggedIn -> {
                     AuthScreen(
                         themePrefs = themePrefs,
+                        validatedRelease = latestAvailableRelease,
+                        onRequestApkUpdate = { release -> updateViewModel.startDownload(release) },
                         onAuthSuccess = { /* AuthStateListener & saved session update reactively */ }
                     )
                 }
@@ -254,11 +314,32 @@ fun NetVivaRootApp() {
                         NetVivaMainShell(
                             activeSession = activeSession,
                             firebaseUser = currentUser,
-                            themePrefs = themePrefs
+                            themePrefs = themePrefs,
+                            appUpdateUiState = updateUiState,
+                            latestAvailableRelease = latestAvailableRelease,
+                            onCheckAppUpdates = { repo -> updateViewModel.checkManually(repo) },
+                            onStartApkUpdate = { release -> updateViewModel.startDownload(release) }
                         )
                     }
                 }
             }
+
+            InAppUpdateDialog(
+                state = updateUiState,
+                onDownloadUpdate = { release -> updateViewModel.startDownload(release) },
+                onInstallVerifiedApk = { apkFile -> launchVerifiedApkInstaller(apkFile) },
+                onOpenUnknownSourcesSettings = {
+                    runCatching {
+                        unknownSourcesLauncher.launch(ApkInstaller.buildUnknownAppSourcesIntent(context))
+                    }.onFailure { err ->
+                        updateViewModel.onInstallerResult(
+                            err.localizedMessage ?: "Unable to open Unknown App Sources settings."
+                        )
+                    }
+                },
+                onCancelDownload = updateViewModel::cancelDownload,
+                onDismissLater = updateViewModel::dismissForSession
+            )
         }
     }
 }
@@ -267,7 +348,11 @@ fun NetVivaRootApp() {
 private fun NetVivaMainShell(
     activeSession: PersistedAuthSession,
     firebaseUser: FirebaseUser?,
-    themePrefs: ThemePreferences
+    themePrefs: ThemePreferences,
+    appUpdateUiState: AppUpdateUiState,
+    latestAvailableRelease: ValidatedReleaseUpdate?,
+    onCheckAppUpdates: (String) -> Unit,
+    onStartApkUpdate: (ValidatedReleaseUpdate) -> Unit
 ) {
     val currentUserId = activeSession.uid
     val viewModel: NetVivaViewModel = viewModel(
@@ -406,7 +491,7 @@ private fun NetVivaMainShell(
                     themeMode = themeMode,
                     appLanguage = appLanguage,
                     syncState = syncState,
-                    hasUpdateNotification = appUpdateInfo != null || contentUpdateNotice != null,
+                    hasUpdateNotification = latestAvailableRelease != null || contentUpdateNotice != null,
                     onToggleTheme = {
                         val next = if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
                         viewModel.setThemeMode(next)
@@ -479,8 +564,8 @@ private fun NetVivaMainShell(
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
-                    AnimatedVisibility(visible = appUpdateInfo != null) {
-                        appUpdateInfo?.let { release ->
+                    AnimatedVisibility(visible = latestAvailableRelease != null) {
+                        latestAvailableRelease?.let { release ->
                             Surface(
                                 color = EmeraldSuccess.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(14.dp),
@@ -503,37 +588,24 @@ private fun NetVivaMainShell(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = tr("নতুন আপডেট: ${release.versionTag}", "New Update: ${release.versionTag}"),
+                                            text = tr("নতুন আপডেট: v${release.versionName}", "New Update: v${release.versionName}"),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = EmeraldSuccess
                                         )
                                         Text(
-                                            text = tr("GitHub থেকে নতুন APK ডাউনলোড করুন", "Download latest APK from GitHub"),
+                                            text = tr("SHA-256 যাচাইকৃত APK আপডেট প্রস্তুত", "Verified APK update ready to download"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Button(
-                                        onClick = {
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl))
-                                            context.startActivity(intent)
-                                        },
+                                        onClick = { onStartApkUpdate(release) },
                                         shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
                                         modifier = Modifier.testTag("banner_download_update_button")
                                     ) {
                                         Text(tr("আপডেট", "Update"), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    IconButton(
-                                        onClick = viewModel::dismissAppUpdateBanner,
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = tr("বন্ধ করুন", "Dismiss"),
-                                            modifier = Modifier.size(18.dp)
-                                        )
                                     }
                                 }
                             }
@@ -689,11 +761,19 @@ private fun NetVivaMainShell(
             currentGithubUrl = githubUrl,
             syncedVersion = syncedVersion,
             syncState = syncState,
-            appUpdateInfo = appUpdateInfo,
+            appUpdateUiState = appUpdateUiState,
+            latestAvailableRelease = latestAvailableRelease,
             onDismiss = { showSyncSheet = false },
             onSelectTheme = viewModel::setThemeMode,
             onSelectLanguage = viewModel::setAppLanguage,
-            onCheckUpdatesAndSync = { repo, url -> viewModel.checkGitHubUpdates(repo, url, silent = false) },
+            onCheckUpdatesAndSync = { repo, url ->
+                viewModel.checkGitHubUpdates(repo, url, silent = false, includeReleaseCheck = false)
+            },
+            onCheckAppUpdates = onCheckAppUpdates,
+            onOpenApkUpdateDialog = { release ->
+                showSyncSheet = false
+                onStartApkUpdate(release)
+            },
             onSignOut = {
                 showSyncSheet = false
                 scope.launch {

@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,10 +62,10 @@ import com.example.R
 import com.example.data.local.NetVivaDatabase
 import com.example.data.local.ThemePreferences
 import com.example.data.remote.AuthManager
-import com.example.data.sync.AppReleaseInfo
 import com.example.data.sync.GitHubSyncService
 import com.example.data.sync.RemoteManifestStatus
 import com.example.data.sync.UpdateNotificationHelper
+import com.example.data.sync.ValidatedReleaseUpdate
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.BrightCyan
 import com.example.ui.theme.CyanAccent
@@ -83,6 +81,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun AuthScreen(
     themePrefs: ThemePreferences,
+    validatedRelease: ValidatedReleaseUpdate? = null,
+    onRequestApkUpdate: (ValidatedReleaseUpdate) -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -98,27 +98,18 @@ fun AuthScreen(
 
     var pendingOtaManifest by remember { mutableStateOf<RemoteManifestStatus?>(null) }
     var pendingJsonUrl by remember { mutableStateOf("") }
-    var pendingApkRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
 
-    // Pre-login GitHub Update Check: if a new update exists, show Update option before activating Login
+    // Pre-login GitHub OTA Question Pack check (APK release checks are coordinated once by AppUpdateViewModel)
     LaunchedEffect(Unit) {
         val repoSlug = themePrefs.githubRepoFlow.first().trim()
         val savedJsonUrl = themePrefs.githubUrlFlow.first().trim()
         val currentVersion = themePrefs.syncedVersionFlow.first()
 
         var effectiveJsonUrl = savedJsonUrl
-        if (repoSlug.isNotBlank()) {
+        if (repoSlug.isNotBlank() && effectiveJsonUrl.isBlank()) {
             val slug = syncService.normalizeRepoSlug(repoSlug).getOrNull()
             if (slug != null) {
-                if (effectiveJsonUrl.isBlank()) {
-                    effectiveJsonUrl = syncService.defaultRawJsonUrlForRepo(slug)
-                }
-                syncService.checkLatestRelease(slug, BuildConfig.VERSION_NAME).onSuccess { release ->
-                    if (release != null && release.isNewerThanCurrent) {
-                        pendingApkRelease = release
-                        UpdateNotificationHelper.showAppUpdateNotification(context, release)
-                    }
-                }
+                effectiveJsonUrl = syncService.defaultRawJsonUrlForRepo(slug)
             }
         }
 
@@ -257,9 +248,9 @@ fun AuthScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Shown ONLY when a new APK release exists on GitHub
-                AnimatedVisibility(visible = pendingApkRelease != null) {
-                    pendingApkRelease?.let { release ->
+                // Shown ONLY when a verified newer APK release exists on GitHub
+                AnimatedVisibility(visible = validatedRelease != null) {
+                    validatedRelease?.let { release ->
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = EmeraldSuccess.copy(alpha = 0.16f)
@@ -285,8 +276,8 @@ fun AuthScreen(
                                     )
                                     Text(
                                         text = tr(
-                                            "নতুন অ্যাপ আপডেট (${release.versionTag})",
-                                            "New App Update (${release.versionTag})"
+                                            "নতুন অ্যাপ আপডেট (v${release.versionName})",
+                                            "New App Update (v${release.versionName})"
                                         ),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
@@ -294,10 +285,7 @@ fun AuthScreen(
                                     )
                                 }
                                 Button(
-                                    onClick = {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl))
-                                        context.startActivity(intent)
-                                    },
+                                    onClick = { onRequestApkUpdate(release) },
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = EmeraldSuccess,

@@ -59,9 +59,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
-import com.example.data.sync.AppReleaseInfo
+import com.example.data.sync.AppUpdateUiState
 import com.example.data.sync.GitHubSyncService
 import com.example.data.sync.UpdateNotificationHelper
+import com.example.data.sync.ValidatedReleaseUpdate
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
@@ -82,11 +83,14 @@ fun SyncAndProfileSheet(
     currentGithubUrl: String,
     syncedVersion: Int,
     syncState: SyncState,
-    appUpdateInfo: AppReleaseInfo?,
+    appUpdateUiState: AppUpdateUiState = AppUpdateUiState.Hidden,
+    latestAvailableRelease: ValidatedReleaseUpdate? = null,
     onDismiss: () -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onCheckUpdatesAndSync: (repo: String, rawJsonUrl: String) -> Unit,
+    onCheckAppUpdates: (repo: String) -> Unit = {},
+    onOpenApkUpdateDialog: (ValidatedReleaseUpdate) -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -184,8 +188,8 @@ fun SyncAndProfileSheet(
                 }
             }
 
-            // Available GitHub Release Card
-            if (appUpdateInfo != null && appUpdateInfo.isNewerThanCurrent) {
+            // Available Verified GitHub APK Release Card
+            if (latestAvailableRelease != null) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = EmeraldSuccess.copy(alpha = 0.14f),
@@ -208,34 +212,90 @@ fun SyncAndProfileSheet(
                             )
                             Text(
                                 text = tr(
-                                    "নতুন APK আপডেট পাওয়া গেছে (${appUpdateInfo.versionTag})",
-                                    "New APK Update Available (${appUpdateInfo.versionTag})"
+                                    "নতুন APK আপডেট পাওয়া গেছে (v${latestAvailableRelease.versionName})",
+                                    "New APK Update Available (v${latestAvailableRelease.versionName})"
                                 ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldSuccess
                             )
                         }
-                        if (appUpdateInfo.releaseNotesBnOrEn.isNotBlank()) {
+                        if (latestAvailableRelease.releaseNotes.isNotBlank()) {
                             Text(
-                                text = appUpdateInfo.releaseNotesBnOrEn.take(220),
+                                text = latestAvailableRelease.releaseNotes.take(220),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Button(
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(appUpdateInfo.downloadUrl))
-                                context.startActivity(intent)
-                            },
+                            onClick = { onOpenApkUpdateDialog(latestAvailableRelease) },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sheet_open_apk_update_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(tr("GitHub থেকে নতুন APK ডাউনলোড করুন", "Download New APK from GitHub"))
+                            Text(tr("ইন-অ্যাপ APK ডাউনলোড ও আপডেট করুন", "Download & Install Update"))
                         }
                     }
+                }
+            }
+
+            // Dedicated Manual App Update Check Button + Manual-only Status Feedback
+            val isCheckingApk = appUpdateUiState is AppUpdateUiState.Checking
+            OutlinedButton(
+                onClick = { onCheckAppUpdates(repoInput) },
+                enabled = !isCheckingApk,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("check_apk_updates_button")
+            ) {
+                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    if (isCheckingApk) {
+                        tr("APK আপডেট যাচাই হচ্ছে...", "Checking for Updates...")
+                    } else {
+                        tr("অ্যাপ আপডেট যাচাই করুন (Check for Updates)", "Check for Updates")
+                    }
+                )
+            }
+
+            if (appUpdateUiState is AppUpdateUiState.UpToDate) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EmeraldSuccess.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("manual_update_up_to_date_banner")
+                ) {
+                    Text(
+                        text = tr(
+                            "আপনি সর্বশেষ ভার্সনেই আছেন (v${appUpdateUiState.installedVersionName}, Build ${appUpdateUiState.installedVersionCode})।",
+                            "You are already on the latest version (v${appUpdateUiState.installedVersionName}, Build ${appUpdateUiState.installedVersionCode})."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmeraldSuccess,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            } else if (appUpdateUiState is AppUpdateUiState.Error && appUpdateUiState.isManual && appUpdateUiState.release == null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CrimsonError.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("manual_update_error_banner")
+                ) {
+                    Text(
+                        text = appUpdateUiState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CrimsonError,
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
             }
 

@@ -367,11 +367,16 @@ class NetVivaViewModel(
                 dao.upsertFormulas(SeedFormulas.items)
             }
 
-            // GitHub auto-sync & update check (non-blocking if offline)
+            // GitHub auto-sync (non-blocking if offline; APK release checks run once via AppUpdateViewModel)
             val savedRepo = themePrefs.githubRepoFlow.first()
             val savedUrl = themePrefs.githubUrlFlow.first()
             if (savedRepo.isNotBlank() || savedUrl.isNotBlank()) {
-                checkGitHubUpdates(repoInput = savedRepo, rawJsonUrlInput = savedUrl, silent = true)
+                checkGitHubUpdates(
+                    repoInput = savedRepo,
+                    rawJsonUrlInput = savedUrl,
+                    silent = true,
+                    includeReleaseCheck = false
+                )
             }
         }
     }
@@ -495,7 +500,8 @@ class NetVivaViewModel(
     fun checkGitHubUpdates(
         repoInput: String,
         rawJsonUrlInput: String,
-        silent: Boolean = false
+        silent: Boolean = false,
+        includeReleaseCheck: Boolean = false
     ) {
         viewModelScope.launch {
             if (!silent) {
@@ -530,25 +536,27 @@ class NetVivaViewModel(
                 normalizedSlug = slugResult.getOrThrow()
                 themePrefs.setGithubRepo(normalizedSlug)
 
-                val releaseRes = syncService.checkLatestRelease(normalizedSlug, BuildConfig.VERSION_NAME)
-                releaseRes.onSuccess { release ->
-                    if (release != null && release.isNewerThanCurrent) {
-                        foundNewRelease = release
-                        val dismissedTag = themePrefs.dismissedReleaseTagFlow.first()
-                        if (!silent || dismissedTag != release.versionTag) {
-                            _appUpdateInfo.value = release
-                            _updateNotificationEvents.tryEmit(UpdateNotificationEvent.AppReleaseAvailable(release))
+                if (includeReleaseCheck) {
+                    val releaseRes = syncService.checkLatestRelease(normalizedSlug, BuildConfig.VERSION_NAME)
+                    releaseRes.onSuccess { release ->
+                        if (release != null && release.isNewerThanCurrent) {
+                            foundNewRelease = release
+                            val dismissedTag = themePrefs.dismissedReleaseTagFlow.first()
+                            if (!silent || dismissedTag != release.versionTag) {
+                                _appUpdateInfo.value = release
+                                _updateNotificationEvents.tryEmit(UpdateNotificationEvent.AppReleaseAvailable(release))
+                            }
+                            releaseCheckMessage = "নতুন অ্যাপ ভার্সন ${release.versionTag} পাওয়া গেছে!"
+                        } else if (release != null) {
+                            _appUpdateInfo.value = null
+                            releaseCheckMessage = "অ্যাপ সর্বশেষ ভার্সনে আছে (${release.versionTag})।"
+                        } else {
+                            _appUpdateInfo.value = null
+                            releaseCheckMessage = "বর্তমান অ্যাপ ভার্সন v${BuildConfig.VERSION_NAME} (এখনো কোনো GitHub Release নেই)।"
                         }
-                        releaseCheckMessage = "নতুন অ্যাপ ভার্সন ${release.versionTag} পাওয়া গেছে!"
-                    } else if (release != null) {
-                        _appUpdateInfo.value = null
-                        releaseCheckMessage = "অ্যাপ সর্বশেষ ভার্সনে আছে (${release.versionTag})।"
-                    } else {
-                        _appUpdateInfo.value = null
-                        releaseCheckMessage = "বর্তমান অ্যাপ ভার্সন v${BuildConfig.VERSION_NAME} (এখনো কোনো GitHub Release নেই)।"
+                    }.onFailure { err ->
+                        hadReleaseError = err.localizedMessage
                     }
-                }.onFailure { err ->
-                    hadReleaseError = err.localizedMessage
                 }
             }
 

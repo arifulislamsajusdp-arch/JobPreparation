@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.BuildConfig
+import com.example.data.sync.GitHubRepositoryConfig
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.auth.FirebaseUser
@@ -55,7 +56,9 @@ class ThemePreferences(context: Context) {
     }
 
     val githubRepoFlow: Flow<String> = appContext.dataStore.data.map { prefs ->
-        (prefs[KEY_GITHUB_REPO] ?: "").ifBlank { BuildConfig.DEFAULT_GITHUB_REPO }
+        (prefs[KEY_GITHUB_REPO] ?: "").ifBlank {
+            GitHubRepositoryConfig.defaultRepoSlug(BuildConfig.DEFAULT_GITHUB_REPO)
+        }
     }
 
     val dismissedReleaseTagFlow: Flow<String> = appContext.dataStore.data.map { prefs ->

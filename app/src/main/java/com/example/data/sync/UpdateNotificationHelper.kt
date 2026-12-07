@@ -58,13 +58,15 @@ object UpdateNotificationHelper {
         if (!hasNotificationPermission(context)) return
         ensureChannel(context)
 
-        val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)).apply {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        } ?: Intent(Intent.ACTION_VIEW, Uri.parse(release.releasePageUrl)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
             NOTIF_ID_APP_UPDATE,
-            openIntent,
+            launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 

@@ -1,4 +1,3 @@
-
 name: Build & Publish NetViva Pro APK
 
 on:
@@ -11,16 +10,16 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release version (e.g. v1.0.0)'
+        description: 'Release version tag (e.g. v1.0.1)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.1'
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build & Publish Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -28,21 +27,26 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Java
-      - name: Setup JDK 17
+      # 2. Java (JDK 21 matches AGP 9.1.1 / Gradle 9.3.1 / compileSdk 36)
+      - name: Setup JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       # 3. Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # 4. Debug Keystore
-      - name: Generate Debug Keystore
+      # 4. Debug Keystore (restore consistent SHA-1 first so Google Sign-In works)
+      - name: Setup Debug Keystore
         run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            echo "Decoding project debug.keystore.base64..."
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
           if [ ! -f debug.keystore ]; then
+            echo "Generating fallback debug.keystore..."
             keytool -genkeypair \
               -v \
               -keystore debug.keystore \
@@ -55,61 +59,111 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      # 5. Release Keystore
+      # 5. Validate & Decode Release Signing Secrets
       - name: Setup Release Keystore
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        id: release_signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
-
-      # 6. Debug APK
-      - name: Build Debug APK
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      # 7. Release APK
-      - name: Build Signed Release APK
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
-        env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > my-upload-key.jks
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets incomplete (require KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) — skipping assembleRelease."
+          fi
 
-      # 8. Prepare APK
-      - name: Prepare APK Files
+      # 6. Build Universal Debug APK
+      - name: Build Debug APK
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      # 7. Build Signed Universal Release APK
+      - name: Build Signed Release APK
+        if: steps.release_signing.outputs.ready == 'true'
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon
+
+      # 8. Package APKs & Generate Release Update Metadata (SHA-256 + versionCode)
+      - name: Prepare APK Files and Release Metadata
         run: |
           mkdir -p output
 
-          cp app/build/outputs/apk/debug/app-debug.apk \
-            output/NetViva-Pro-Debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output/NetViva-Pro-Debug.apk
+          PRIMARY_APK="NetViva-Pro-Debug.apk"
 
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk \
-              output/NetViva-Pro-Release.apk
+            cp app/build/outputs/apk/release/app-release.apk output/NetViva-Pro-Release.apk
+            PRIMARY_APK="NetViva-Pro-Release.apk"
           fi
 
-      # 9. Upload APK
+          APP_ID=$(grep -E 'applicationId\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          APK_SHA256=$(sha256sum "output/${PRIMARY_APK}" | awk '{print $1}')
+          APK_SIZE=$(wc -c < "output/${PRIMARY_APK}" | tr -d ' ')
+
+          cat <<EOF > output/release-metadata.json
+          {
+            "applicationId": "${APP_ID}",
+            "versionName": "${VERSION_NAME}",
+            "versionCode": ${VERSION_CODE},
+            "apkAssetName": "${PRIMARY_APK}",
+            "sha256": "${APK_SHA256}",
+            "fileSizeBytes": ${APK_SIZE}
+          }
+          EOF
+
+          cat <<EOF > output/release-notes.md
+          NetViva Pro v${VERSION_NAME} (Build ${VERSION_CODE})
+
+          - Verified universal APK: \`${PRIMARY_APK}\`
+          - SHA-256: \`${APK_SHA256}\`
+
+          <!-- NETVIVA_RELEASE_METADATA
+          {
+            "applicationId": "${APP_ID}",
+            "versionName": "${VERSION_NAME}",
+            "versionCode": ${VERSION_CODE},
+            "apkAssetName": "${PRIMARY_APK}",
+            "sha256": "${APK_SHA256}",
+            "fileSizeBytes": ${APK_SIZE}
+          }
+          -->
+          EOF
+
+      # 9. Upload Artifacts
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: NetViva-Pro-APK
-          path: output/*.apk
+          path: |
+            output/*.apk
+            output/release-metadata.json
           if-no-files-found: error
           retention-days: 30
 
-      # 10. GitHub Release
+      # 10. Publish GitHub Release
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
           name: NetViva Pro ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
-          generate_release_notes: true
-          files: output/*.apk
+          body_path: output/release-notes.md
+          files: |
+            output/*.apk
+            output/release-metadata.json
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
