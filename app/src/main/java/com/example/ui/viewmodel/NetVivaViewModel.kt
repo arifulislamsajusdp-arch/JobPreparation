@@ -345,8 +345,9 @@ class NetVivaViewModel(
     }
 
     private fun observeRestoredFirebaseSession() {
+        val firebaseAuth = runCatching { Firebase.auth }.getOrNull() ?: return
         viewModelScope.launch {
-            AuthManager.authStateFlow(Firebase.auth)
+            AuthManager.authStateFlow(firebaseAuth)
                 .distinctUntilChanged { old, new -> old?.uid == new?.uid }
                 .collect { user ->
                     if (user != null && user.uid == currentUserId) {

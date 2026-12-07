@@ -210,15 +210,25 @@ internal fun resolveActiveAuthSession(
 fun NetVivaRootApp() {
     val context = LocalContext.current
     val themePrefs = remember(context) { ThemePreferences(context) }
-    val updateViewModel: AppUpdateViewModel = viewModel()
+    val updateViewModel: AppUpdateViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                AppUpdateViewModel(app)
+            }
+        }
+    )
     val updateUiState by updateViewModel.updateState.collectAsStateWithLifecycle()
     val latestAvailableRelease by updateViewModel.latestAvailableRelease.collectAsStateWithLifecycle()
 
+    val firebaseAuth = remember(context) { AuthManager.getAuthOrNull(context) }
     val persistedTheme by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val persistedLanguage by themePrefs.appLanguageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BN)
     val persistedSession by themePrefs.authSessionFlow.collectAsStateWithLifecycle(initialValue = null)
-    val currentUser by AuthManager.authStateFlow(Firebase.auth)
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val currentUser by AuthManager.authStateFlow(firebaseAuth)
+        .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
 
     var autoLaunchedInstallerPath by remember { mutableStateOf<String?>(null) }
 
@@ -301,10 +311,11 @@ fun NetVivaRootApp() {
                         CircularProgressIndicator(color = BrightCyan)
                     }
                 }
-                !activeSession.isLoggedIn -> {
+                !activeSession.isLoggedIn || firebaseAuth == null -> {
                     AuthScreen(
                         themePrefs = themePrefs,
                         validatedRelease = latestAvailableRelease,
+                        isFirebaseConfigured = firebaseAuth != null,
                         onRequestApkUpdate = { release -> updateViewModel.startDownload(release) },
                         onAuthSuccess = { /* AuthStateListener & saved session update reactively */ }
                     )

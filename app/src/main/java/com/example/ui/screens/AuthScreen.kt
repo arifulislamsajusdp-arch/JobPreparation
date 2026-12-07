@@ -82,6 +82,7 @@ import kotlinx.coroutines.launch
 fun AuthScreen(
     themePrefs: ThemePreferences,
     validatedRelease: ValidatedReleaseUpdate? = null,
+    isFirebaseConfigured: Boolean = true,
     onRequestApkUpdate: (ValidatedReleaseUpdate) -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
@@ -426,6 +427,28 @@ fun AuthScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                    }
+                }
+
+                if (!isFirebaseConfigured) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
+                    ) {
+                        Text(
+                            text = tr(
+                                "সতর্কতা: এই বিল্ডে Firebase google-services.json পাওয়া যায়নি। Google Sign-In চালু করতে GitHub রিপোতে app/google-services.json যোগ করে নতুন APK বিল্ড করুন।",
+                                "Warning: Firebase google-services.json is missing in this build. Commit app/google-services.json to enable Google Sign-In."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp)
+                        )
                     }
                 }
 
