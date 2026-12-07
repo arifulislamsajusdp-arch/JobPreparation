@@ -410,6 +410,6 @@ class UpdateChecker(
     }
 
     companion object {
-        const val DEFAULT_RESUME_RECHECK_INTERVAL_MS = 15 * 60 * 1000L
+        const val DEFAULT_RESUME_RECHECK_INTERVAL_MS = 60 * 1000L
     }
 }

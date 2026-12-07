@@ -18,6 +18,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -622,25 +623,66 @@ class GitHubApkUpdaterTest {
         checker.checkOnAppStart(this, defaultConfig.slug)?.join()
         assertEquals(1, hitCount.get())
         assertEquals(AppUpdateUiState.Hidden, checker.state.value)
+        assertFalse(com.example.ui.screens.isLoginBlockedByUpdate(checker.latestAvailableRelease.value))
 
-        // Resume within cooldown (5 mins) skips redundant check
-        fakeNowMs += 5 * 60 * 1000L
+        // Resume within 60s cooldown (30s) skips redundant check
+        fakeNowMs += 30_000L
         checker.recheckOnResumeIfStale(this, defaultConfig.slug)?.join()
         assertEquals(1, hitCount.get())
 
-        // After cooldown (16 mins later), a newly pushed v8 release is picked up automatically
+        // After 60s cooldown (65s later), a newly pushed v8 release is picked up automatically
         publishedVersion = 8
-        fakeNowMs += 16 * 60 * 1000L
+        fakeNowMs += 65_000L
         checker.recheckOnResumeIfStale(this, defaultConfig.slug)?.join()
         assertEquals(2, hitCount.get())
         assertTrue(checker.state.value is AppUpdateUiState.UpdateAvailable)
+        assertTrue(com.example.ui.screens.isLoginBlockedByUpdate(checker.latestAvailableRelease.value))
 
-        // User dismisses v8 for this session -> subsequent stale check does NOT re-show v8
+        // User dismisses v8 dialog for this session -> dialog hides, but AuthScreen login stays gated on Update until installed
         checker.dismissForSession()
         assertEquals(AppUpdateUiState.Hidden, checker.state.value)
-        fakeNowMs += 16 * 60 * 1000L
+        assertTrue(com.example.ui.screens.isLoginBlockedByUpdate(checker.latestAvailableRelease.value))
+
+        fakeNowMs += 65_000L
         checker.recheckOnResumeIfStale(this, defaultConfig.slug)?.join()
         assertEquals(3, hitCount.get())
         assertEquals(AppUpdateUiState.Hidden, checker.state.value)
+        assertEquals(60_000L, UpdateChecker.DEFAULT_RESUME_RECHECK_INTERVAL_MS)
+    }
+
+    // Case 14: Once updated build matches latest versionCode, Login re-enables and Update hides
+    @Test
+    fun `14_login_gate_unlocks_when_installed_version_reaches_latest_release`() = runTest {
+        val sha = sha256Hex("apk-v9".toByteArray())
+        respondJson(
+            "/repos/arifulislamsajusdp-arch/JobPreparation/releases/latest",
+            200,
+            """
+            {
+              "tag_name": "v1.9.0",
+              "name": "v1.9.0",
+              "body": "<!-- NETVIVA_RELEASE_METADATA {\"applicationId\":\"com.aistudio.netviva.qrxkmp\",\"versionName\":\"1.9.0\",\"versionCode\":9,\"apkAssetName\":\"NetViva-Pro-Release.apk\",\"sha256\":\"$sha\"} -->",
+              "html_url": "$baseUrl/releases/v1.9.0",
+              "draft": false,
+              "prerelease": false,
+              "assets": [
+                {"name": "NetViva-Pro-Release.apk", "browser_download_url": "$baseUrl/apk/v9.apk", "size": 6}
+              ]
+            }
+            """.trimIndent()
+        )
+
+        val updatedAppChecker = UpdateChecker(
+            releaseService = newService(),
+            apkDownloader = newDownloader(),
+            canRequestPackageInstalls = { true },
+            expectedApplicationId = defaultConfig.expectedApplicationId,
+            currentVersionCode = 9,
+            currentVersionName = "1.9.0"
+        )
+
+        updatedAppChecker.checkOnAppStart(this, defaultConfig.slug)?.join()
+        assertNull(updatedAppChecker.latestAvailableRelease.value)
+        assertFalse(com.example.ui.screens.isLoginBlockedByUpdate(updatedAppChecker.latestAvailableRelease.value))
     }
 }

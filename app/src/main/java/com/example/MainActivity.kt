@@ -318,7 +318,7 @@ fun NetVivaRootApp() {
         }
     }
 
-    // Auto-launch Android package installer once immediately after SHA-256 verification passes
+    // Auto-launch Android package installer immediately when SHA-256 verification passes (no popup dialog).
     LaunchedEffect(updateUiState) {
         val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
         if (ready != null && autoLaunchedInstallerPath != ready.apkFile.absolutePath) {
@@ -368,7 +368,14 @@ fun NetVivaRootApp() {
                         themePrefs = themePrefs,
                         validatedRelease = latestAvailableRelease,
                         isFirebaseConfigured = firebaseAuth != null,
-                        onRequestApkUpdate = { release -> updateViewModel.startDownload(release) },
+                        onRequestApkUpdate = { release ->
+                            val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
+                            if (ready != null && ready.release.versionCode == release.versionCode) {
+                                launchVerifiedApkInstaller(ready.apkFile)
+                            } else {
+                                updateViewModel.startDownload(release)
+                            }
+                        },
                         onContinueOffline = { offlineStudyMode = true },
                         onAuthSuccess = { /* AuthStateListener & saved session update reactively */ }
                     )
@@ -400,22 +407,7 @@ fun NetVivaRootApp() {
                 }
             }
 
-            InAppUpdateDialog(
-                state = updateUiState,
-                onDownloadUpdate = { release -> updateViewModel.startDownload(release) },
-                onInstallVerifiedApk = { apkFile -> launchVerifiedApkInstaller(apkFile) },
-                onOpenUnknownSourcesSettings = {
-                    runCatching {
-                        unknownSourcesLauncher.launch(ApkInstaller.buildUnknownAppSourcesIntent(context))
-                    }.onFailure { err ->
-                        updateViewModel.onInstallerResult(
-                            err.localizedMessage ?: "Unable to open Unknown App Sources settings."
-                        )
-                    }
-                },
-                onCancelDownload = updateViewModel::cancelDownload,
-                onDismissLater = updateViewModel::dismissForSession
-            )
+
         }
     }
 }
@@ -687,15 +679,10 @@ private fun NetVivaMainShell(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = tr("নতুন আপডেট: v${release.versionName}", "New Update: v${release.versionName}"),
+                                            text = tr("নতুন আপডেট (v${release.versionName})", "Update Ready (v${release.versionName})"),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = EmeraldSuccess
-                                        )
-                                        Text(
-                                            text = tr("SHA-256 যাচাইকৃত APK আপডেট প্রস্তুত", "Verified APK update ready to download"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Button(

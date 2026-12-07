@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -69,7 +75,9 @@ import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.tr
 import kotlinx.coroutines.launch
 
-@Suppress("UNUSED_PARAMETER")
+internal fun isLoginBlockedByUpdate(validatedRelease: ValidatedReleaseUpdate?): Boolean =
+    validatedRelease != null
+
 @Composable
 fun AuthScreen(
     themePrefs: ThemePreferences,
@@ -85,12 +93,13 @@ fun AuthScreen(
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
     val currentLanguage = LocalAppLanguage.current
+    val updateRequired = isLoginBlockedByUpdate(validatedRelease)
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isFirebaseConfigured, credentialManager) {
-        if (isFirebaseConfigured && credentialManager != null) {
+    LaunchedEffect(isFirebaseConfigured, credentialManager, updateRequired) {
+        if (!updateRequired && isFirebaseConfigured && credentialManager != null) {
             AuthManager.attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -230,22 +239,25 @@ fun AuthScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
-                            Button(
-                                onClick = onContinueOffline,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldSuccess,
-                                    contentColor = Color.White
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("auth_continue_offline_button")
-                            ) {
-                                Text(
-                                    text = tr("অফলাইন স্টাডি মোডে প্রবেশ করুন", "Continue in Offline Study Mode"),
-                                    fontWeight = FontWeight.Bold
-                                )
+                            AnimatedVisibility(visible = !updateRequired) {
+                                Button(
+                                    onClick = onContinueOffline,
+                                    enabled = !updateRequired,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EmeraldSuccess,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("auth_continue_offline_button")
+                                ) {
+                                    Text(
+                                        text = tr("অফলাইন স্টাডি মোডে প্রবেশ করুন", "Continue in Offline Study Mode"),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -270,73 +282,112 @@ fun AuthScreen(
                     }
                 }
 
-                // Visible Interactive Google Sign-In Button
-                Button(
-                    onClick = {
-                        val cm = credentialManager
-                        if (cm == null) {
-                            errorMessage = tr(
-                                currentLanguage,
-                                "এই ডিভাইসে Google Credential Manager পাওয়া যায়নি।",
-                                "Google Credential Manager is unavailable on this device."
-                            )
-                            return@Button
-                        }
-                        errorMessage = null
-                        isLoading = true
-                        AuthManager.onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = cm,
-                            scope = scope,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            onAuthCancelled = {
-                                isLoading = false
-                            }
-                        )
+                // Single primary button morphs cleanly: Login -> Update when an APK update is available,
+                // and Update -> Login once updated.
+                AnimatedContent(
+                    targetState = validatedRelease,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
                     },
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BrightCyan,
-                        contentColor = DeepNavy,
-                        disabledContainerColor = BrightCyan.copy(alpha = 0.35f),
-                        disabledContentColor = Color.White.copy(alpha = 0.7f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .testTag("google_sign_in_button")
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = DeepNavy,
-                            strokeWidth = 2.5.dp
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = tr("Gmail যাচাই করা হচ্ছে...", "Verifying Gmail..."),
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                    label = "login_update_button_morph"
+                ) { pendingRelease ->
+                    if (pendingRelease != null) {
+                        Button(
+                            onClick = { onRequestApkUpdate(pendingRelease) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldSuccess,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .testTag("auth_update_now_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = tr("আপডেট করুন", "Update"),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = tr(
+                                    "আপডেট করুন (v${pendingRelease.versionName})",
+                                    "Update (v${pendingRelease.versionName})"
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
-                            contentDescription = "Google Sign-In",
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Sign in with Google",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Button(
+                            onClick = {
+                                val cm = credentialManager
+                                if (cm == null) {
+                                    errorMessage = tr(
+                                        currentLanguage,
+                                        "এই ডিভাইসে Google Credential Manager পাওয়া যায়নি।",
+                                        "Google Credential Manager is unavailable on this device."
+                                    )
+                                    return@Button
+                                }
+                                errorMessage = null
+                                isLoading = true
+                                AuthManager.onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = cm,
+                                    scope = scope,
+                                    onAuthSuccess = {
+                                        isLoading = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    },
+                                    onAuthCancelled = {
+                                        isLoading = false
+                                    }
+                                )
+                            },
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrightCyan,
+                                contentColor = DeepNavy,
+                                disabledContainerColor = BrightCyan.copy(alpha = 0.35f),
+                                disabledContentColor = Color.White.copy(alpha = 0.7f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .testTag("google_sign_in_button")
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = DeepNavy,
+                                    strokeWidth = 2.5.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = tr("Gmail যাচাই করা হচ্ছে...", "Verifying Gmail..."),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = "Google Sign-In",
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Sign in with Google",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
