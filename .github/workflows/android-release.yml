@@ -239,13 +239,11 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      # 7. Build Signed Universal Release APK
+      # 7. Build Signed Universal Release APK (using debugConfig signing for signature consistency)
       - name: Build Signed Release APK
-        if: steps.scope.outputs.build_apk == 'true' && steps.release_signing.outputs.ready == 'true'
+        if: steps.scope.outputs.build_apk == 'true'
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease --no-daemon
 

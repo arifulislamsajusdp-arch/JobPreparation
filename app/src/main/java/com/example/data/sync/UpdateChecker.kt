@@ -277,6 +277,7 @@ class UpdateChecker(
                 )
                 when (result) {
                     is ApkDownloadResult.Verified -> {
+                        _latestAvailableRelease.value = null
                         if (canRequestPackageInstalls()) {
                             _state.value = AppUpdateUiState.ReadyToInstall(release, result.apkFile)
                         } else {

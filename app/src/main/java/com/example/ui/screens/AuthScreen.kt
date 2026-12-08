@@ -237,6 +237,23 @@ fun AuthScreen(
                             ) {
                                 Button(
                                     onClick = {
+                                        onContinueOffline()
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    ),
+                                    modifier = Modifier.testTag("auth_error_bypass_button")
+                                ) {
+                                    Text(
+                                        text = tr("লগইন বা অফলাইন চালিয়ে যান", "Login / Bypass Update"),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
                                         displayedError?.let { msg ->
                                             clipboardManager.setText(AnnotatedString(msg))
                                             Toast.makeText(context, "কপি করা হয়েছে", Toast.LENGTH_SHORT).show()
@@ -260,22 +277,20 @@ fun AuthScreen(
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
-                                if (errorMessage != null) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Button(
-                                        onClick = { errorMessage = null },
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.error,
-                                            contentColor = MaterialTheme.colorScheme.onError
-                                        ),
-                                        modifier = Modifier.testTag("auth_error_dismiss_button")
-                                    ) {
-                                        Text(
-                                            text = tr("বন্ধ", "Dismiss"),
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = { errorMessage = null },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    modifier = Modifier.testTag("auth_error_dismiss_button")
+                                ) {
+                                    Text(
+                                        text = tr("বন্ধ", "Dismiss"),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
                                 }
                             }
                         }
