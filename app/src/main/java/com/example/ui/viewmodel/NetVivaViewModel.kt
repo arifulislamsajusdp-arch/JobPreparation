@@ -370,40 +370,11 @@ class NetVivaViewModel(
             if (dao.getFormulaCountOnce() < SeedFormulas.items.size) {
                 dao.upsertFormulas(SeedFormulas.items)
             }
-
-            // GitHub auto-sync (non-blocking if offline; APK release checks run once via AppUpdateViewModel)
-            val savedRepo = themePrefs.githubRepoFlow.first()
-            val savedUrl = themePrefs.githubUrlFlow.first()
-            if (savedRepo.isNotBlank() || savedUrl.isNotBlank()) {
-                lastContentSyncAttemptMs = System.currentTimeMillis()
-                checkGitHubUpdates(
-                    repoInput = savedRepo,
-                    rawJsonUrlInput = savedUrl,
-                    silent = true,
-                    includeReleaseCheck = false
-                )
-            }
         }
     }
 
     fun syncContentOnResumeIfStale(minIntervalMs: Long = CONTENT_SYNC_COOLDOWN_MS) {
-        val now = System.currentTimeMillis()
-        if (lastContentSyncAttemptMs > 0L && (now - lastContentSyncAttemptMs) < minIntervalMs) {
-            return
-        }
-        viewModelScope.launch {
-            val savedRepo = themePrefs.githubRepoFlow.first().trim()
-            val savedUrl = themePrefs.githubUrlFlow.first().trim()
-            if (savedRepo.isNotBlank() || savedUrl.isNotBlank()) {
-                lastContentSyncAttemptMs = System.currentTimeMillis()
-                checkGitHubUpdates(
-                    repoInput = savedRepo,
-                    rawJsonUrlInput = savedUrl,
-                    silent = true,
-                    includeReleaseCheck = false
-                )
-            }
-        }
+        // GitHub auto-sync removed per user request
     }
 
     private fun syncAttemptedQuestionsFromCloud() {

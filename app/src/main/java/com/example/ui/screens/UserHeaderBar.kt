@@ -17,21 +17,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,34 +45,74 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.BrightCyan
-import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepBluePrimary
 import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.DisplaySansFamily
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.tr
-import com.example.ui.viewmodel.SyncState
 
 @Composable
 fun UserHeaderBar(
-    displayName: String,
-    email: String,
-    photoUrl: String?,
     themeMode: ThemeMode,
     appLanguage: AppLanguage,
-    syncState: SyncState,
-    hasUpdateNotification: Boolean = false,
     onToggleTheme: () -> Unit,
     onToggleLanguage: () -> Unit,
-    onOpenSyncAndProfile: () -> Unit
+    onSignOut: () -> Unit = {}
 ) {
-    val initials = rememberInitials(displayName, email)
+    var showLogoutDialog by remember { mutableStateOf(false) }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = tr("লগআউট নিশ্চিতকরণ", "Confirm Logout"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = tr(
+                        "আপনি কি নিশ্চিত যে আপনি লগআউট করতে চান?",
+                        "Are you sure you want to sign out?"
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutDialog = false
+                        onSignOut()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_sign_out_button")
+                ) {
+                    Text(tr("লগআউট", "Sign Out"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text(tr("বাতিল", "Cancel"))
+                }
+            }
+        )
+    }
 
     Surface(
         shadowElevation = 6.dp,
@@ -91,99 +135,44 @@ fun UserHeaderBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: Brand Logo + User Gmail Profile Info
+                // Left: Brand Logo & Title (clean, no personal profile or github sync)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenSyncAndProfile)
-                        .padding(end = 8.dp)
-                        .testTag("header_profile_button")
+                    modifier = Modifier.weight(1f)
                 ) {
-                    if (!photoUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = photoUrl,
-                            contentDescription = "ব্যবহারকারীর Gmail প্রোফাইল ছবি",
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .border(1.5.dp, BrightCyan, CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(CyanAccent.copy(alpha = 0.25f))
-                                .border(1.5.dp, BrightCyan, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = initials,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    Image(
+                        painter = painterResource(id = R.drawable.img_app_icon_fg),
+                        contentDescription = "NetViva Pro লোগো",
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, BrightCyan, CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
 
                     Spacer(modifier = Modifier.width(10.dp))
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = displayName.ifBlank { "NetViva শিক্ষার্থী" },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = BrightCyan.copy(alpha = 0.18f)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.img_app_icon_fg),
-                                        contentDescription = "NetViva Pro ব্যাজ",
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "NetViva Pro",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = DisplaySansFamily
-                                        ),
-                                        color = BrightCyan
-                                    )
-                                }
-                            }
-                        }
+                    Column {
                         Text(
-                            text = email.ifBlank { "Offline Ready • Gmail Synced" },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB5D8F5),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "NetViva Pro",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = DisplaySansFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.White
+                        )
+                        Text(
+                            text = tr("নেটওয়ার্কিং প্রস্তুতি", "Networking Prep"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrightCyan
                         )
                     }
                 }
 
-                // Right: Language, Sync & Theme Controls
+                // Right: Language, Theme & Sign-Out Controls
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -201,7 +190,7 @@ fun UserHeaderBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Translate,
-                                contentDescription = tr("ভাষা পরিবর্তন (বাংলা/English)", "Switch language (Bangla/English)"),
+                                contentDescription = tr("ভাষা পরিবর্তন", "Switch language"),
                                 tint = BrightCyan,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -215,48 +204,6 @@ fun UserHeaderBar(
                     }
 
                     IconButton(
-                        onClick = onOpenSyncAndProfile,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("header_sync_button")
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (hasUpdateNotification) {
-                                    Badge(
-                                        containerColor = Color(0xFFFF5252),
-                                        modifier = Modifier.testTag("header_update_badge")
-                                    )
-                                }
-                            }
-                        ) {
-                            when (syncState) {
-                                is SyncState.Syncing -> {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        color = BrightCyan,
-                                        strokeWidth = 2.dp
-                                    )
-                                }
-                                is SyncState.Success -> {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CloudDone,
-                                        contentDescription = tr("GitHub সিঙ্ক সফল", "GitHub Sync Successful"),
-                                        tint = BrightCyan
-                                    )
-                                }
-                                else -> {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CloudSync,
-                                        contentDescription = tr("GitHub অটো-সিঙ্ক ও প্রোফাইল সেটিংস", "GitHub Sync & Profile Settings"),
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -265,23 +212,25 @@ fun UserHeaderBar(
                         val isDarkIcon = themeMode != ThemeMode.DARK
                         Icon(
                             imageVector = if (isDarkIcon) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            contentDescription = tr("লাইট বা ডার্ক থিম পরিবর্তন", "Toggle Light/Dark theme"),
+                            contentDescription = tr("থিম পরিবর্তন", "Toggle Theme"),
                             tint = BrightCyan
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showLogoutDialog = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("header_logout_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = tr("লগআউট", "Sign Out"),
+                            tint = Color.White.copy(alpha = 0.85f)
                         )
                     }
                 }
             }
         }
-    }
-}
-
-private fun rememberInitials(name: String, email: String): String {
-    val source = name.ifBlank { email }.trim()
-    if (source.isEmpty()) return "NV"
-    val parts = source.split(" ").filter { it.isNotBlank() }
-    return if (parts.size >= 2) {
-        "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
-    } else {
-        source.take(2).uppercase()
     }
 }

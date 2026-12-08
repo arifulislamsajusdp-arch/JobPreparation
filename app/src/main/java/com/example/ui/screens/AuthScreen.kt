@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -26,13 +27,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
-import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,8 +67,8 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.local.ThemePreferences
 import com.example.data.remote.AuthManager
+import com.example.data.sync.AppUpdateUiState
 import com.example.data.sync.ValidatedReleaseUpdate
-import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.BrightCyan
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepBluePrimary
@@ -78,7 +77,7 @@ import com.example.ui.theme.DisplaySansFamily
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.tr
-import kotlinx.coroutines.launch
+import java.io.File
 
 internal fun isLoginBlockedByUpdate(validatedRelease: ValidatedReleaseUpdate?): Boolean =
     validatedRelease != null
@@ -87,8 +86,11 @@ internal fun isLoginBlockedByUpdate(validatedRelease: ValidatedReleaseUpdate?): 
 fun AuthScreen(
     themePrefs: ThemePreferences,
     validatedRelease: ValidatedReleaseUpdate? = null,
+    updateUiState: AppUpdateUiState = AppUpdateUiState.Hidden,
     isFirebaseConfigured: Boolean = true,
     onRequestApkUpdate: (ValidatedReleaseUpdate) -> Unit = {},
+    onInstallVerifiedApk: (File) -> Unit = {},
+    onOpenUnknownSourcesSettings: () -> Unit = {},
     onContinueOffline: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
@@ -111,10 +113,13 @@ fun AuthScreen(
                 credentialManager = credentialManager,
                 scope = scope,
                 onAuthSuccess = onAuthSuccess,
-                onUnauthenticated = { /* Interactive Sign in with Google button stays ready */ }
+                onUnauthenticated = { /* Interactive Login with Google button stays ready */ }
             )
         }
     }
+
+    // Surface update download/installer errors inside the red error card only if something fails
+    val displayedError = errorMessage ?: (updateUiState as? AppUpdateUiState.Error)?.message
 
     Box(
         modifier = Modifier
@@ -127,40 +132,6 @@ fun AuthScreen(
             .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle top-right Language Toggle Pill on Login screen
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White.copy(alpha = 0.14f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(16.dp)
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable {
-                    scope.launch { themePrefs.setAppLanguage(currentLanguage.toggled()) }
-                }
-                .testTag("auth_language_toggle_button")
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Translate,
-                    contentDescription = tr("ভাষা পরিবর্তন", "Switch Language"),
-                    tint = BrightCyan,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = if (currentLanguage == AppLanguage.BN) "বাংলা → EN" else "English → বাং",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -180,7 +151,7 @@ fun AuthScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_auth_hero),
-                        contentDescription = "NetViva Pro নেটওয়ার্ক টপোলজি ব্যানার",
+                        contentDescription = "NetViva Pro ব্যানার",
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(210.dp)
@@ -220,56 +191,9 @@ fun AuthScreen(
                     color = Color.White
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(28.dp))
 
-                if (!isFirebaseConfigured) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp)
-                            .testTag("firebase_missing_card")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = tr(
-                                    "সতর্কতা: এই বিল্ডে Firebase google-services.json পাওয়া যায়নি। Google Sign-In চালু করতে GitHub রিপোতে app/google-services.json (অথবা GOOGLE_SERVICES_JSON_BASE64 সিক্রেট) যোগ করুন — অথবা এখনই অফলাইন মোডে পড়াশোনা শুরু করুন।",
-                                    "Warning: Firebase google-services.json is missing in this build. Add app/google-services.json (or GOOGLE_SERVICES_JSON_BASE64 secret) for Google Sign-In, or continue in Offline Study Mode."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            AnimatedVisibility(visible = !updateRequired) {
-                                Button(
-                                    onClick = onContinueOffline,
-                                    enabled = !updateRequired,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = EmeraldSuccess,
-                                        contentColor = Color.White
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("auth_continue_offline_button")
-                                ) {
-                                    Text(
-                                        text = tr("অফলাইন স্টাডি মোডে প্রবেশ করুন", "Continue in Offline Study Mode"),
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = errorMessage != null) {
+                AnimatedVisibility(visible = displayedError != null) {
                     Card(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer
@@ -295,14 +219,14 @@ fun AuthScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = tr("লগইন ত্রুটি", "Login Error"),
+                                    text = tr("ত্রুটি", "Error"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
                             }
                             Text(
-                                text = errorMessage.orEmpty(),
+                                text = displayedError.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -313,9 +237,9 @@ fun AuthScreen(
                             ) {
                                 Button(
                                     onClick = {
-                                        errorMessage?.let { msg ->
+                                        displayedError?.let { msg ->
                                             clipboardManager.setText(AnnotatedString(msg))
-                                            Toast.makeText(context, "ত্রুটির তথ্য কপি করা হয়েছে", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "কপি করা হয়েছে", Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     shape = RoundedCornerShape(8.dp),
@@ -332,32 +256,35 @@ fun AuthScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = tr("কপি করুন", "Copy Info"),
+                                        text = tr("কপি", "Copy"),
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Button(
-                                    onClick = { errorMessage = null },
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.error,
-                                        contentColor = MaterialTheme.colorScheme.onError
-                                    ),
-                                    modifier = Modifier.testTag("auth_error_dismiss_button")
-                                ) {
-                                    Text(
-                                        text = tr("বন্ধ করুন", "Dismiss"),
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
+                                if (errorMessage != null) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = { errorMessage = null },
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.error,
+                                            contentColor = MaterialTheme.colorScheme.onError
+                                        ),
+                                        modifier = Modifier.testTag("auth_error_dismiss_button")
+                                    ) {
+                                        Text(
+                                            text = tr("বন্ধ", "Dismiss"),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Single primary button morphs cleanly: Login -> Update when an APK update is available,
-                // and Update -> Login once updated.
+                // Single primary button switches cleanly:
+                // - When update is available: "Update Now" (Login with Google is disabled/hidden)
+                // - When up to date: "Login with Google" (Update Now is disabled/hidden)
                 AnimatedContent(
                     targetState = validatedRelease,
                     transitionSpec = {
@@ -366,34 +293,92 @@ fun AuthScreen(
                     label = "login_update_button_morph"
                 ) { pendingRelease ->
                     if (pendingRelease != null) {
+                        val isDownloading = updateUiState is AppUpdateUiState.Downloading ||
+                            updateUiState is AppUpdateUiState.Verifying
                         Button(
-                            onClick = { onRequestApkUpdate(pendingRelease) },
+                            onClick = {
+                                when (updateUiState) {
+                                    is AppUpdateUiState.ReadyToInstall -> onInstallVerifiedApk(updateUiState.apkFile)
+                                    is AppUpdateUiState.PermissionRequired -> onOpenUnknownSourcesSettings()
+                                    else -> onRequestApkUpdate(pendingRelease)
+                                }
+                            },
+                            enabled = !isDownloading,
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = EmeraldSuccess,
-                                contentColor = Color.White
+                                contentColor = Color.White,
+                                disabledContainerColor = EmeraldSuccess.copy(alpha = 0.5f),
+                                disabledContentColor = Color.White
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp)
                                 .testTag("auth_update_now_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = tr("আপডেট করুন", "Update"),
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = tr(
-                                    "আপডেট করুন (v${pendingRelease.versionName})",
-                                    "Update (v${pendingRelease.versionName})"
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            when (updateUiState) {
+                                is AppUpdateUiState.Downloading -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.5.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "${updateUiState.percent}%",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                is AppUpdateUiState.Verifying -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.5.dp
+                                    )
+                                }
+                                is AppUpdateUiState.PermissionRequired -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Security,
+                                        contentDescription = "Allow Install",
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Allow Install",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                is AppUpdateUiState.ReadyToInstall -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.InstallMobile,
+                                        contentDescription = "Install Now",
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Install Now",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                else -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Update Now",
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Update Now",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
-                    } else {
+                    } else if (isFirebaseConfigured) {
                         Button(
                             onClick = {
                                 val cm = credentialManager
@@ -443,57 +428,39 @@ fun AuthScreen(
                                     color = DeepNavy,
                                     strokeWidth = 2.5.dp
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = tr("Gmail যাচাই করা হচ্ছে...", "Verifying Gmail..."),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.VerifiedUser,
-                                    contentDescription = "Google Sign-In",
+                                    contentDescription = "Login with Google",
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Sign in with Google",
+                                    text = "Login with Google",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                val appSha1 = remember(context) { AuthManager.getAppSigningSha1(context) }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            clipboardManager.setText(AnnotatedString(appSha1))
-                            Toast.makeText(context, "SHA-1 কপি করা হয়েছে: $appSha1", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Button(
+                            onClick = onContinueOffline,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldSuccess,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .testTag("auth_continue_offline_button")
+                        ) {
+                            Text(
+                                text = tr("অফলাইন স্টাডি মোড", "Offline Study Mode"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag("auth_sha1_badge")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "SHA-1: ${if (appSha1.length > 23) "${appSha1.take(20)}..." else appSha1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.65f)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy SHA-1",
-                            tint = BrightCyan.copy(alpha = 0.8f),
-                            modifier = Modifier.size(12.dp)
-                        )
                     }
                 }
             }

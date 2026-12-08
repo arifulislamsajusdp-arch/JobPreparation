@@ -1,31 +1,21 @@
 package com.example
 
-import android.Manifest
 import android.app.Activity
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -35,23 +25,16 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Calculate
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.NewReleases
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -63,13 +46,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -94,22 +77,17 @@ import com.example.data.remote.UserProgressRepository
 import com.example.data.sync.ApkInstaller
 import com.example.data.sync.AppUpdateUiState
 import com.example.data.sync.GitHubSyncService
-import com.example.data.sync.UpdateNotificationHelper
-import com.example.data.sync.ValidatedReleaseUpdate
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.FormulaLabScreen
-import com.example.ui.screens.InAppUpdateDialog
 import com.example.ui.screens.ProgressReportScreen
 import com.example.ui.screens.QuestionBankScreen
-import com.example.ui.screens.SyncAndProfileSheet
 import com.example.ui.screens.UserHeaderBar
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.BrightCyan
 import com.example.ui.theme.DeepBluePrimary
 import com.example.ui.theme.DeepNavy
-import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.NetVivaTheme
 import com.example.ui.theme.ThemeMode
@@ -117,7 +95,6 @@ import com.example.ui.theme.tr
 import com.example.ui.viewmodel.AppUpdateViewModel
 import com.example.ui.viewmodel.NetVivaViewModel
 import com.example.ui.viewmodel.UiState
-import com.example.ui.viewmodel.UpdateNotificationEvent
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
@@ -231,7 +208,6 @@ fun NetVivaRootApp() {
     val persistedTheme by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val persistedLanguage by themePrefs.appLanguageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BN)
     val persistedSession by themePrefs.authSessionFlow.collectAsStateWithLifecycle(initialValue = null)
-    val notificationPrompted by themePrefs.notificationPromptedFlow.collectAsStateWithLifecycle(initialValue = true)
     val currentUser by AuthManager.authStateFlow(firebaseAuth)
         .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
 
@@ -239,18 +215,7 @@ fun NetVivaRootApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var autoLaunchedInstallerPath by remember { mutableStateOf<String?>(null) }
-    var lastNotifiedReleaseCode by remember { mutableStateOf<Int?>(null) }
     var offlineStudyMode by remember { mutableStateOf(false) }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            latestAvailableRelease?.let { release ->
-                UpdateNotificationHelper.showAppUpdateNotification(context, release)
-            }
-        }
-    }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -268,7 +233,7 @@ fun NetVivaRootApp() {
 
     fun launchVerifiedApkInstaller(apkFile: java.io.File) {
         if (!ApkInstaller.canRequestPackageInstalls(context)) {
-            updateViewModel.onPermissionSettingsReturned()
+            unknownSourcesLauncher.launch(ApkInstaller.buildUnknownAppSourcesIntent(context))
             return
         }
         runCatching {
@@ -286,7 +251,7 @@ fun NetVivaRootApp() {
         updateViewModel.triggerStartupCheckOnce()
     }
 
-    // Retry automatic check on foreground resume only when the initial startup check failed offline
+    // Retry automatic release check on foreground resume so logged-in users are locked immediately when a new update publishes
     DisposableEffect(lifecycleOwner, updateViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -299,33 +264,22 @@ fun NetVivaRootApp() {
         }
     }
 
-    // Request POST_NOTIFICATIONS politely once on Android 13+ so OS update alerts can appear
-    LaunchedEffect(notificationPrompted) {
-        if (!notificationPrompted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            themePrefs.markNotificationPrompted()
-            if (!UpdateNotificationHelper.hasNotificationPermission(context)) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-
-    // Emit a one-shot Android system notification whenever a newer verified GitHub APK release is detected
-    LaunchedEffect(latestAvailableRelease?.versionCode) {
-        val release = latestAvailableRelease ?: return@LaunchedEffect
-        if (lastNotifiedReleaseCode != release.versionCode) {
-            lastNotifiedReleaseCode = release.versionCode
-            UpdateNotificationHelper.showAppUpdateNotification(context, release)
-        }
-    }
-
-    // Auto-launch Android package installer immediately when SHA-256 verification passes (no popup dialog).
+    // Auto-launch Android package installer or permission settings when ready.
     LaunchedEffect(updateUiState) {
-        val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
-        if (ready != null && autoLaunchedInstallerPath != ready.apkFile.absolutePath) {
-            autoLaunchedInstallerPath = ready.apkFile.absolutePath
-            launchVerifiedApkInstaller(ready.apkFile)
-        } else if (updateUiState is AppUpdateUiState.Downloading) {
-            autoLaunchedInstallerPath = null
+        when (val state = updateUiState) {
+            is AppUpdateUiState.ReadyToInstall -> {
+                if (autoLaunchedInstallerPath != state.apkFile.absolutePath) {
+                    autoLaunchedInstallerPath = state.apkFile.absolutePath
+                    launchVerifiedApkInstaller(state.apkFile)
+                }
+            }
+            is AppUpdateUiState.PermissionRequired -> {
+                unknownSourcesLauncher.launch(ApkInstaller.buildUnknownAppSourcesIntent(context))
+            }
+            is AppUpdateUiState.Downloading -> {
+                autoLaunchedInstallerPath = null
+            }
+            else -> Unit
         }
     }
 
@@ -363,10 +317,11 @@ fun NetVivaRootApp() {
                         CircularProgressIndicator(color = BrightCyan)
                     }
                 }
-                (!activeSession.isLoggedIn || firebaseAuth == null) && !offlineStudyMode -> {
+                latestAvailableRelease != null || ((!activeSession.isLoggedIn || firebaseAuth == null) && !offlineStudyMode) -> {
                     AuthScreen(
                         themePrefs = themePrefs,
                         validatedRelease = latestAvailableRelease,
+                        updateUiState = updateUiState,
                         isFirebaseConfigured = firebaseAuth != null,
                         onRequestApkUpdate = { release ->
                             val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
@@ -375,6 +330,10 @@ fun NetVivaRootApp() {
                             } else {
                                 updateViewModel.startDownload(release)
                             }
+                        },
+                        onInstallVerifiedApk = { apkFile -> launchVerifiedApkInstaller(apkFile) },
+                        onOpenUnknownSourcesSettings = {
+                            unknownSourcesLauncher.launch(ApkInstaller.buildUnknownAppSourcesIntent(context))
                         },
                         onContinueOffline = { offlineStudyMode = true },
                         onAuthSuccess = { /* AuthStateListener & saved session update reactively */ }
@@ -397,10 +356,6 @@ fun NetVivaRootApp() {
                             firebaseAuth = firebaseAuth,
                             firebaseUser = currentUser,
                             themePrefs = themePrefs,
-                            appUpdateUiState = updateUiState,
-                            latestAvailableRelease = latestAvailableRelease,
-                            onCheckAppUpdates = { repo -> updateViewModel.checkManually(repo) },
-                            onStartApkUpdate = { release -> updateViewModel.startDownload(release) },
                             onExitOfflineMode = { offlineStudyMode = false }
                         )
                     }
@@ -418,10 +373,6 @@ private fun NetVivaMainShell(
     firebaseAuth: FirebaseAuth?,
     firebaseUser: FirebaseUser?,
     themePrefs: ThemePreferences,
-    appUpdateUiState: AppUpdateUiState,
-    latestAvailableRelease: ValidatedReleaseUpdate?,
-    onCheckAppUpdates: (String) -> Unit,
-    onStartApkUpdate: (ValidatedReleaseUpdate) -> Unit,
     onExitOfflineMode: () -> Unit
 ) {
     val currentUserId = activeSession.uid
@@ -454,7 +405,6 @@ private fun NetVivaMainShell(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val mainLifecycleOwner = LocalLifecycleOwner.current
     val credentialManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
@@ -471,50 +421,12 @@ private fun NetVivaMainShell(
         }
     }
 
-    DisposableEffect(mainLifecycleOwner, viewModel) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.syncContentOnResumeIfStale()
-            }
-        }
-        mainLifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            mainLifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_DASHBOARD
 
-    var showSyncSheet by remember { mutableStateOf(false) }
-
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
-    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
-    val githubRepo by viewModel.githubRepo.collectAsStateWithLifecycle()
-    val githubUrl by viewModel.githubSyncUrl.collectAsStateWithLifecycle()
-    val syncedVersion by viewModel.syncedVersion.collectAsStateWithLifecycle()
-    val appUpdateInfo by viewModel.appUpdateInfo.collectAsStateWithLifecycle()
-    val contentUpdateNotice by viewModel.contentUpdateNotice.collectAsStateWithLifecycle()
-
-    LaunchedEffect(viewModel, context) {
-        viewModel.updateNotificationEvents.collect { event ->
-            when (event) {
-                is UpdateNotificationEvent.AppReleaseAvailable -> {
-                    UpdateNotificationHelper.showAppUpdateNotification(context, event.release)
-                }
-                is UpdateNotificationEvent.ContentSynced -> {
-                    UpdateNotificationHelper.showContentSyncNotification(
-                        context = context,
-                        remoteVersion = event.version,
-                        questionCount = event.questions,
-                        formulaCount = event.formulas
-                    )
-                }
-            }
-        }
-    }
 
     val userProfileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val examAttemptsState by viewModel.examAttemptsState.collectAsStateWithLifecycle()
@@ -551,12 +463,6 @@ private fun NetVivaMainShell(
         ?: firebaseUser?.displayName?.ifBlank { null }
         ?: activeSession.displayName.ifBlank { null }
         ?: tr("NetViva শিক্ষার্থী", "NetViva Learner")
-    val email = profileData?.email?.ifBlank { null }
-        ?: firebaseUser?.email?.ifBlank { null }
-        ?: activeSession.email
-    val photoUrl = profileData?.photoUrl?.ifBlank { null }
-        ?: firebaseUser?.photoUrl?.toString()?.ifBlank { null }
-        ?: activeSession.photoUrl.ifBlank { null }
     val examAttempts = (examAttemptsState as? UiState.Success)?.data ?: emptyList()
 
     fun navigateToTab(route: String) {
@@ -576,21 +482,26 @@ private fun NetVivaMainShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 UserHeaderBar(
-                    displayName = displayName,
-                    email = email,
-                    photoUrl = photoUrl,
                     themeMode = themeMode,
                     appLanguage = appLanguage,
-                    syncState = syncState,
-                    hasUpdateNotification = latestAvailableRelease != null || contentUpdateNotice != null,
                     onToggleTheme = {
                         val next = if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
                         viewModel.setThemeMode(next)
                     },
                     onToggleLanguage = viewModel::toggleAppLanguage,
-                    onOpenSyncAndProfile = {
-                        viewModel.clearSyncBanner()
-                        showSyncSheet = true
+                    onSignOut = {
+                        onExitOfflineMode()
+                        if (firebaseAuth != null) {
+                            scope.launch {
+                                themePrefs.clearAuthSession()
+                                val cm = credentialManager
+                                if (cm != null) {
+                                    AuthManager.signOut(cm, scope)
+                                } else {
+                                    runCatching { firebaseAuth.signOut() }
+                                }
+                            }
+                        }
                     }
                 )
             },
@@ -655,92 +566,6 @@ private fun NetVivaMainShell(
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
-                    AnimatedVisibility(visible = latestAvailableRelease != null) {
-                        latestAvailableRelease?.let { release ->
-                            Surface(
-                                color = EmeraldSuccess.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    .testTag("in_app_release_update_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SystemUpdate,
-                                        contentDescription = tr("নতুন অ্যাপ আপডেট", "New App Update"),
-                                        tint = EmeraldSuccess
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = tr("নতুন আপডেট (v${release.versionName})", "Update Ready (v${release.versionName})"),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = EmeraldSuccess
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { onStartApkUpdate(release) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                                        modifier = Modifier.testTag("banner_download_update_button")
-                                    ) {
-                                        Text(tr("আপডেট", "Update"), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(visible = contentUpdateNotice != null) {
-                        contentUpdateNotice?.let { notice ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                                    .testTag("in_app_content_update_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.NewReleases,
-                                        contentDescription = tr("নতুন প্রশ্ন আপডেট", "New question update"),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = notice,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = viewModel::dismissContentUpdateNotice,
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = tr("বন্ধ করুন", "Dismiss"),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     Box(modifier = Modifier.weight(1f)) {
                         NavHost(
                             navController = navController,
@@ -837,44 +662,4 @@ private fun NetVivaMainShell(
         }
     }
 
-    if (showSyncSheet) {
-        SyncAndProfileSheet(
-            displayName = displayName,
-            email = email,
-            currentThemeMode = themeMode,
-            currentLanguage = appLanguage,
-            currentGithubRepo = githubRepo,
-            currentGithubUrl = githubUrl,
-            syncedVersion = syncedVersion,
-            syncState = syncState,
-            appUpdateUiState = appUpdateUiState,
-            latestAvailableRelease = latestAvailableRelease,
-            onDismiss = { showSyncSheet = false },
-            onSelectTheme = viewModel::setThemeMode,
-            onSelectLanguage = viewModel::setAppLanguage,
-            onCheckUpdatesAndSync = { repo, url ->
-                viewModel.checkGitHubUpdates(repo, url, silent = false, includeReleaseCheck = false)
-            },
-            onCheckAppUpdates = onCheckAppUpdates,
-            onOpenApkUpdateDialog = { release ->
-                showSyncSheet = false
-                onStartApkUpdate(release)
-            },
-            onSignOut = {
-                showSyncSheet = false
-                onExitOfflineMode()
-                if (firebaseAuth != null) {
-                    scope.launch {
-                        themePrefs.clearAuthSession()
-                        val cm = credentialManager
-                        if (cm != null) {
-                            AuthManager.signOut(cm, scope)
-                        } else {
-                            runCatching { firebaseAuth.signOut() }
-                        }
-                    }
-                }
-            }
-        )
-    }
 }
