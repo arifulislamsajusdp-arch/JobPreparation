@@ -43,11 +43,11 @@ service cloud.firestore {
              data.topicFilter is string && data.topicFilter.size() >= 1 && data.topicFilter.size() <= 50 &&
              data.difficultyFilter is string && data.difficultyFilter.size() >= 1 && data.difficultyFilter.size() <= 20 &&
              data.examMode in ['MIXED', 'MCQ', 'WRITTEN', 'VIVA'] &&
-             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 100 &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200000 &&
              data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.totalQuestions &&
              data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100 &&
-             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 10800 &&
-             data.topicBreakdown is map && data.topicBreakdown.size() <= 20 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+             data.topicBreakdown is map && data.topicBreakdown.size() <= 30 &&
              data.completedAt is timestamp && data.completedAt <= request.time;
     }
 
@@ -66,6 +66,20 @@ service cloud.firestore {
              data.attemptCount is int && data.attemptCount >= 1 && data.attemptCount <= 1000 &&
              data.lastCorrect is bool &&
              data.lastAttemptedAt is timestamp && data.lastAttemptedAt <= request.time;
+    }
+
+    function isValidReadQuestion(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.questionId) &&
+             data.track in ['NETWORKING', 'COMPUTER_OPERATOR'] &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 50 &&
+             data.questionType in ['MCQ', 'WRITTEN', 'VIVA', 'CALCULATION'] &&
+             data.difficulty in ['EASY', 'MEDIUM', 'HARD'] &&
+             data.questionBn is string && data.questionBn.size() >= 1 && data.questionBn.size() <= 800 &&
+             data.answerBn is string && data.answerBn.size() >= 1 && data.answerBn.size() <= 1500 &&
+             data.explanationBn is string && data.explanationBn.size() <= 1500 &&
+             data.englishFormulaOrCli is string && data.englishFormulaOrCli.size() <= 500 &&
+             data.readAt is timestamp && data.readAt <= request.time;
     }
 
     match /users/{userId} {
@@ -133,6 +147,22 @@ service cloud.firestore {
                                  incoming().keys().hasAll(['userId', 'questionId', 'topic', 'questionType', 'attemptCount', 'lastCorrect', 'lastAttemptedAt']) &&
                                  incoming().keys().hasOnly(['userId', 'questionId', 'topic', 'questionType', 'attemptCount', 'lastCorrect', 'lastAttemptedAt']) &&
                                  isValidAttemptedQuestion(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(questionId);
+      }
+
+      match /readQuestions/{questionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(questionId);
+        allow list: if isOwner(userId);
+
+        allow create, update: if isOwner(userId) &&
+                                 isValidId(userId) &&
+                                 isValidId(questionId) &&
+                                 incoming().userId == request.auth.uid &&
+                                 incoming().questionId == questionId &&
+                                 incoming().keys().hasAll(['userId', 'questionId', 'track', 'topic', 'questionType', 'difficulty', 'questionBn', 'answerBn', 'explanationBn', 'englishFormulaOrCli', 'readAt']) &&
+                                 incoming().keys().hasOnly(['userId', 'questionId', 'track', 'topic', 'questionType', 'difficulty', 'questionBn', 'answerBn', 'explanationBn', 'englishFormulaOrCli', 'readAt']) &&
+                                 isValidReadQuestion(incoming());
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(questionId);
       }

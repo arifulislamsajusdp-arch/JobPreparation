@@ -119,4 +119,37 @@ class ProceduralQuestionGeneratorTest {
             assertFalse("Duplicate prompt generated: ${q.questionBn}", q.questionBn in existing)
         }
     }
+
+    @Test
+    fun virtualExamDeckSupportsEightyThousandQuestionsInO1Memory() {
+        val deck = com.example.domain.VirtualExamDeck(
+            seed = 999L,
+            trackFilter = "ALL",
+            topicFilter = "ALL",
+            difficultyFilter = "ALL",
+            mcqCount = 50_000,
+            writtenCount = 10_000,
+            vivaCount = 20_000
+        )
+        assertEquals(80_000, deck.totalCount)
+        assertEquals(50_000, deck.writtenStartIndex)
+        assertEquals(60_000, deck.vivaStartIndex)
+
+        val mcqSample = deck.questionAt(12_345)
+        assertEquals(QuestionType.MCQ.key, mcqSample.questionType)
+        assertTrue(mcqSample.optionsList().size >= 2)
+        assertTrue(deck.isMcqSlot(12_345))
+
+        val writtenSample = deck.questionAt(55_000)
+        assertTrue(
+            writtenSample.questionType == QuestionType.WRITTEN.key ||
+                writtenSample.questionType == QuestionType.CALCULATION.key
+        )
+        assertFalse(deck.isMcqSlot(55_000))
+
+        val vivaSample = deck.questionAt(79_999)
+        assertEquals(QuestionType.VIVA.key, vivaSample.questionType)
+        assertFalse(deck.isMcqSlot(79_999))
+    }
 }
+

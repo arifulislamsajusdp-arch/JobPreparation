@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,14 +24,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TipsAndUpdates
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +62,7 @@ import com.example.data.local.Difficulty
 import com.example.data.local.NetTopic
 import com.example.data.local.QuestionEntity
 import com.example.data.local.QuestionType
+import com.example.data.local.StudyTrack
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.MonoCodeFamily
@@ -66,6 +70,7 @@ import com.example.ui.theme.tr
 
 @Composable
 fun QuestionBankScreen(
+    track: StudyTrack = StudyTrack.NETWORKING,
     questions: List<QuestionEntity>,
     totalMatchedCount: Int,
     searchQuery: String,
@@ -73,19 +78,25 @@ fun QuestionBankScreen(
     selectedType: String,
     selectedDifficulty: String,
     attemptedFilter: String,
+    readFilter: String = "ALL",
     bookmarkedOnly: Boolean,
     bookmarkedIds: Set<String>,
     attemptedIds: Set<String>,
+    readIds: Set<String> = emptySet(),
     onSearchChange: (String) -> Unit,
     onSelectTopic: (String) -> Unit,
     onSelectType: (String) -> Unit,
     onSelectDifficulty: (String) -> Unit,
     onSelectAttemptedFilter: (String) -> Unit,
+    onSelectReadFilter: (String) -> Unit = {},
     onToggleBookmarkedOnly: () -> Unit,
     onToggleBookmark: (QuestionEntity) -> Unit,
+    onToggleRead: (QuestionEntity) -> Unit = {},
     onLoadMore: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val trackTopics = remember(track) { NetTopic.topicsForTrack(track.key) }
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -95,11 +106,10 @@ fun QuestionBankScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            // Advanced Search + Multi-Filter Header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(
@@ -125,10 +135,17 @@ fun QuestionBankScreen(
                     },
                     placeholder = {
                         Text(
-                            tr(
-                                "প্রশ্ন, IP, OSPF, সাবনেট বা কমান্ড খুঁজুন...",
-                                "Search questions, IP, OSPF, subnet or CLI..."
-                            )
+                            if (track == StudyTrack.COMPUTER_OPERATOR) {
+                                tr(
+                                    "MS Word, Excel ফর্মুলা, বিজয় টাইপিং বা শর্টকাট খুঁজুন...",
+                                    "Search MS Word, Excel formulas, typing or shortcuts..."
+                                )
+                            } else {
+                                tr(
+                                    "প্রশ্ন, IP, OSPF, সাবনেট বা CLI কমান্ড খুঁজুন...",
+                                    "Search questions, IP, OSPF, subnet or CLI..."
+                                )
+                            }
                         )
                     },
                     modifier = Modifier
@@ -136,7 +153,7 @@ fun QuestionBankScreen(
                         .testTag("question_search_input")
                 )
 
-                // Topic Filter Chips
+                // Track-Scoped Topic Filter Chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -148,7 +165,7 @@ fun QuestionBankScreen(
                         onClick = { onSelectTopic("ALL") },
                         label = { Text(tr("সব টপিক", "All Topics")) }
                     )
-                    NetTopic.entries.forEach { topic ->
+                    trackTopics.forEach { topic ->
                         FilterChip(
                             selected = selectedTopic == topic.key,
                             onClick = { onSelectTopic(topic.key) },
@@ -157,7 +174,7 @@ fun QuestionBankScreen(
                     }
                 }
 
-                // Type + Difficulty + Bookmark Filter Chips
+                // Read + Attempted + Bookmark + Type + Difficulty Filter Chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -165,11 +182,41 @@ fun QuestionBankScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
+                        selected = readFilter == "UNREAD",
+                        onClick = {
+                            onSelectReadFilter(if (readFilter == "UNREAD") "ALL" else "UNREAD")
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(tr("পড়া বাকি", "Unread")) },
+                        modifier = Modifier.testTag("filter_unread_chip")
+                    )
+                    FilterChip(
+                        selected = readFilter == "READ",
+                        onClick = {
+                            onSelectReadFilter(if (readFilter == "READ") "ALL" else "READ")
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DoneAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(tr("পড়া হয়েছে", "Read")) },
+                        modifier = Modifier.testTag("filter_read_chip")
+                    )
+                    FilterChip(
                         selected = attemptedFilter == "UNSEEN",
                         onClick = {
                             onSelectAttemptedFilter(if (attemptedFilter == "UNSEEN") "ALL" else "UNSEEN")
                         },
-                        label = { Text(tr("নতুন (বাকি)", "New (Unseen)")) },
+                        label = { Text(tr("নতুন (এক্সাম বাকি)", "Unseen")) },
                         modifier = Modifier.testTag("filter_unseen_chip")
                     )
                     FilterChip(
@@ -177,7 +224,7 @@ fun QuestionBankScreen(
                         onClick = {
                             onSelectAttemptedFilter(if (attemptedFilter == "ATTEMPTED") "ALL" else "ATTEMPTED")
                         },
-                        label = { Text(tr("দেওয়া হয়েছে", "Completed")) },
+                        label = { Text(tr("দেওয়া হয়েছে", "Attempted")) },
                         modifier = Modifier.testTag("filter_attempted_chip")
                     )
                     FilterChip(
@@ -267,11 +314,14 @@ fun QuestionBankScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(questions, key = { it.id }) { question ->
+                        val safeId = question.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
                         QuestionExpandableCard(
                             question = question,
                             isBookmarked = question.id in bookmarkedIds,
-                            isAttempted = question.id in attemptedIds,
-                            onToggleBookmark = { onToggleBookmark(question) }
+                            isAttempted = question.id in attemptedIds || safeId in attemptedIds,
+                            isRead = question.id in readIds || safeId in readIds,
+                            onToggleBookmark = { onToggleBookmark(question) },
+                            onToggleRead = { onToggleRead(question) }
                         )
                     }
 
@@ -305,7 +355,9 @@ private fun QuestionExpandableCard(
     question: QuestionEntity,
     isBookmarked: Boolean,
     isAttempted: Boolean,
-    onToggleBookmark: () -> Unit
+    isRead: Boolean,
+    onToggleBookmark: () -> Unit,
+    onToggleRead: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
     var expanded by remember { mutableStateOf(false) }
@@ -354,11 +406,18 @@ private fun QuestionExpandableCard(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (isRead) {
+                        TagBadge(
+                            text = tr("পড়া হয়েছে", "Read"),
+                            containerColor = EmeraldSuccess.copy(alpha = 0.18f),
+                            contentColor = EmeraldSuccess
+                        )
+                    }
                     if (isAttempted) {
                         TagBadge(
-                            text = tr("দেওয়া হয়েছে", "Completed"),
-                            containerColor = EmeraldSuccess.copy(alpha = 0.16f),
-                            contentColor = EmeraldSuccess
+                            text = tr("দেওয়া হয়েছে", "Attempted"),
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            contentColor = MaterialTheme.colorScheme.primary
                         )
                     }
                     if (isAutoGenerated) {
@@ -395,23 +454,57 @@ private fun QuestionExpandableCard(
             )
 
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) tr("উত্তর লুকান", "Hide answer") else tr("উত্তর দেখুন", "Show answer"),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = if (expanded) {
-                        tr("উত্তর ও ব্যাখ্যা লুকান", "Hide answer & explanation")
-                    } else {
-                        tr("উত্তর ও ফর্মুলা দেখতে ট্যাপ করুন", "Tap to reveal answer & formula")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) tr("উত্তর লুকান", "Hide answer") else tr("উত্তর দেখুন", "Show answer"),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (expanded) {
+                            tr("উত্তর ও ব্যাখ্যা লুকান", "Hide answer")
+                        } else {
+                            tr("উত্তর ও ফর্মুলা দেখতে ট্যাপ করুন", "Tap to reveal answer")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                FilterChip(
+                    selected = isRead,
+                    onClick = onToggleRead,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = EmeraldSuccess.copy(alpha = 0.18f),
+                        selectedLabelColor = EmeraldSuccess,
+                        selectedLeadingIconColor = EmeraldSuccess
+                    ),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isRead) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = tr("পড়া হয়েছে চিহ্নিত করুন", "Mark as read"),
+                            modifier = Modifier.size(16.dp)
+                        )
                     },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    label = {
+                        Text(
+                            text = if (isRead) tr("পড়া হয়েছে ✓", "Read ✓") else tr("পড়া হয়েছে", "Mark Read"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("mark_read_button_${question.id}")
                 )
             }
 

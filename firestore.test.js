@@ -261,3 +261,89 @@ test("AttemptedQuestions saves per-user history and blocks cross-user access or 
     })
   );
 });
+
+test("ReadQuestions isolates per-Gmail archive and supports large custom ExamAttempts", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Alice marks a Computer Operator question as Read
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("readQuestions").doc("op_excel_001").set({
+      userId: ALICE_UID,
+      questionId: "op_excel_001",
+      track: "COMPUTER_OPERATOR",
+      topic: "MS_EXCEL",
+      questionType: "MCQ",
+      difficulty: "EASY",
+      questionBn: "MS Excel-এ ফর্মুলার শুরুতে কোন চিহ্ন বসে?",
+      answerBn: "সমান (=) চিহ্ন।",
+      explanationBn: "সমান ছাড়া ফর্মুলা কাজ করে না।",
+      englishFormulaOrCli: "=SUM(A1:A10)",
+      readAt: now,
+    })
+  );
+
+  // Alice can list and delete her read archive
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("readQuestions").get()
+  );
+
+  // Bob cannot read or write Alice's read archive
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("readQuestions").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("readQuestions").doc("op_excel_002").set({
+      userId: BOB_UID,
+      questionId: "op_excel_002",
+      track: "COMPUTER_OPERATOR",
+      topic: "MS_EXCEL",
+      questionType: "MCQ",
+      difficulty: "EASY",
+      questionBn: "Test",
+      answerBn: "Test",
+      explanationBn: "",
+      englishFormulaOrCli: "",
+      readAt: now,
+    })
+  );
+
+  // Reject invalid track or ghost field on readQuestions
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("readQuestions").doc("bad_track").set({
+      userId: ALICE_UID,
+      questionId: "bad_track",
+      track: "OTHER_TRACK",
+      topic: "MS_EXCEL",
+      questionType: "MCQ",
+      difficulty: "EASY",
+      questionBn: "Test",
+      answerBn: "Test",
+      explanationBn: "",
+      englishFormulaOrCli: "",
+      readAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("readQuestions").doc("op_excel_001").delete()
+  );
+
+  // Massive custom exam attempt (80,000 questions) succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("examAttempts").doc("att_80000").set({
+      userId: ALICE_UID,
+      topicFilter: "ALL",
+      difficultyFilter: "ALL",
+      examMode: "MIXED",
+      totalQuestions: 80000,
+      correctCount: 64000,
+      scorePercent: 80,
+      durationSeconds: 18000,
+      topicBreakdown: { MS_EXCEL: 85, SUBNETTING: 75 },
+      completedAt: now,
+    })
+  );
+});
+

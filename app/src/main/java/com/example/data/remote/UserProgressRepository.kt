@@ -32,6 +32,9 @@ class UserProgressRepository(
             ?: throw IllegalStateException("Firestore ব্যবহারের আগে Gmail দিয়ে সাইন-ইন করুন।")
     }
 
+    fun isAuthenticatedFor(userId: String): Boolean =
+        db != null && auth?.currentUser?.uid == userId && userId.isNotBlank()
+
     private fun authenticatedUidMatchesFlow(userId: String): Flow<Boolean> =
         AuthManager.authStateFlow(auth)
             .map { it?.uid == userId }
@@ -165,6 +168,37 @@ class UserProgressRepository(
         }
     }
 
+    fun observeReadQuestions(userId: String): Flow<List<ReadQuestionRecord>> {
+        require(userId.isNotBlank()) { "User ID must not be blank" }
+        val firestore = db ?: return flowOf(emptyList())
+        val path = "users/$userId/readQuestions"
+        return authenticatedUidMatchesFlow(userId).flatMapLatest { isAuthed ->
+            if (!isAuthed) {
+                flowOf(emptyList())
+            } else {
+                firestore.collection("users").document(userId).collection("readQuestions")
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            ReadQuestionRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        }
+                        throw error
+                    }
+            }
+        }
+    }
+
     suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
         val firestore = db ?: return Result.failure(IllegalStateException("Firebase unconfigured"))
         val path = "users/${user.uid}"
@@ -271,18 +305,21 @@ class UserProgressRepository(
         correctCount: Int,
         scorePercent: Int,
         durationSeconds: Int,
-        topicBreakdown: Map<String, Int>
+        topicBreakdown: Map<String, Int>,
+        attemptId: String = "att_${System.currentTimeMillis()}"
     ): Result<String> {
         val firestore = db ?: return Result.failure(IllegalStateException("Firebase unconfigured"))
-        val attemptId = "att_${System.currentTimeMillis()}"
-        val path = "users/$userId/examAttempts/$attemptId"
+        val safeAttemptId = attemptId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank {
+            "att_${System.currentTimeMillis()}"
+        }.take(128)
+        val path = "users/$userId/examAttempts/$safeAttemptId"
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            val clampedTotal = totalQuestions.coerceIn(1, 100)
+            val clampedTotal = totalQuestions.coerceIn(1, 200000)
             val clampedCorrect = correctCount.coerceIn(0, clampedTotal)
             val clampedPercent = scorePercent.coerceIn(0, 100)
-            val clampedDuration = durationSeconds.coerceIn(0, 10800)
+            val clampedDuration = durationSeconds.coerceIn(0, 86400)
             val allowedModes = setOf("MIXED", "MCQ", "WRITTEN", "VIVA")
             val safeMode = if (examMode in allowedModes) examMode else "MIXED"
 
@@ -295,16 +332,16 @@ class UserProgressRepository(
                 "correctCount" to clampedCorrect.toLong(),
                 "scorePercent" to clampedPercent.toLong(),
                 "durationSeconds" to clampedDuration.toLong(),
-                "topicBreakdown" to topicBreakdown.entries.take(20).associate { (k, v) ->
+                "topicBreakdown" to topicBreakdown.entries.take(30).associate { (k, v) ->
                     k to v.coerceIn(0, 100).toLong()
                 },
                 "completedAt" to FieldValue.serverTimestamp()
             )
             firestore.collection("users").document(uid)
-                .collection("examAttempts").document(attemptId)
+                .collection("examAttempts").document(safeAttemptId)
                 .set(payload)
                 .await()
-            Result.success(attemptId)
+            Result.success(safeAttemptId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -405,6 +442,58 @@ class UserProgressRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleReadQuestion(
+        userId: String,
+        question: QuestionEntity,
+        currentlyRead: Boolean
+    ): Result<Unit> {
+        val firestore = db ?: return Result.success(Unit)
+        val safeId = question.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+        val path = "users/$userId/readQuestions/$safeId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val docRef = firestore.collection("users").document(uid)
+                .collection("readQuestions").document(safeId)
+
+            if (currentlyRead) {
+                docRef.delete().await()
+            } else {
+                val safeTrack = if (question.track == com.example.data.local.StudyTrack.COMPUTER_OPERATOR.key) {
+                    com.example.data.local.StudyTrack.COMPUTER_OPERATOR.key
+                } else {
+                    com.example.data.local.StudyTrack.NETWORKING.key
+                }
+                val safeType = com.example.data.local.QuestionType.fromKey(question.questionType).key
+                val safeDiff = com.example.data.local.Difficulty.fromKey(question.difficulty).key
+                val payload = mapOf(
+                    "userId" to uid,
+                    "questionId" to safeId,
+                    "track" to safeTrack,
+                    "topic" to question.topic.ifBlank { "OSI" }.take(50),
+                    "questionType" to safeType,
+                    "difficulty" to safeDiff,
+                    "questionBn" to question.questionBn.ifBlank { "Question" }.take(800),
+                    "answerBn" to question.answerBn.ifBlank { "Answer" }.take(1500),
+                    "explanationBn" to question.explanationBn.take(1500),
+                    "englishFormulaOrCli" to question.englishFormulaOrCli.take(500),
+                    "readAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(
+                e,
+                if (currentlyRead) OperationType.DELETE else OperationType.WRITE,
+                path
+            )
             Result.failure(e)
         }
     }

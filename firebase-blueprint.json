@@ -186,6 +186,74 @@
         "lastAttemptedAt"
       ]
     },
+    "ReadQuestionRecord": {
+      "title": "ReadQuestionRecord",
+      "description": "Per-Gmail saved read question archive for reviewing studied Networking and Computer Operator questions.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "questionId": {
+          "type": "string",
+          "description": "Identifier of the read question."
+        },
+        "track": {
+          "type": "string",
+          "enum": ["NETWORKING", "COMPUTER_OPERATOR"],
+          "description": "Study track identifier."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Topic identifier."
+        },
+        "questionType": {
+          "type": "string",
+          "enum": ["MCQ", "WRITTEN", "VIVA", "CALCULATION"],
+          "description": "Question type."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["EASY", "MEDIUM", "HARD"],
+          "description": "Difficulty level."
+        },
+        "questionBn": {
+          "type": "string",
+          "description": "Question prompt text."
+        },
+        "answerBn": {
+          "type": "string",
+          "description": "Model answer text."
+        },
+        "explanationBn": {
+          "type": "string",
+          "description": "Explanation and interview tips."
+        },
+        "englishFormulaOrCli": {
+          "type": "string",
+          "description": "Formula, Excel expression, shortcut, or CLI command."
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when marked as read."
+        }
+      },
+      "required": [
+        "userId",
+        "questionId",
+        "track",
+        "topic",
+        "questionType",
+        "difficulty",
+        "questionBn",
+        "answerBn",
+        "explanationBn",
+        "englishFormulaOrCli",
+        "readAt"
+      ]
+    },
     "PublicQuestion": {
       "title": "PublicQuestion",
       "description": "Scalable cloud question catalog entry synced in paginated batches.",
@@ -262,6 +330,10 @@
     "/users/{userId}/attemptedQuestions/{questionId}": {
       "schema": { "$ref": "#/entities/AttemptedQuestionRecord" },
       "description": "Per-user attempted exam question tracking."
+    },
+    "/users/{userId}/readQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/ReadQuestionRecord" },
+      "description": "Per-Gmail saved read question archive."
     },
     "/publicQuestions/{questionId}": {
       "schema": { "$ref": "#/entities/PublicQuestion" },

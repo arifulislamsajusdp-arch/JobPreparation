@@ -17,15 +17,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.Calculate
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.Calculate
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -71,18 +71,20 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.NetVivaDatabase
 import com.example.data.local.PersistedAuthSession
+import com.example.data.local.StudyTrack
 import com.example.data.local.ThemePreferences
 import com.example.data.remote.AuthManager
+import com.example.data.remote.NetworkMonitor
 import com.example.data.remote.UserProgressRepository
+import com.example.data.remote.configureAppCheck
 import com.example.data.sync.ApkInstaller
 import com.example.data.sync.AppUpdateUiState
 import com.example.data.sync.GitHubSyncService
 import com.example.ui.screens.AuthScreen
-import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExamScreen
-import com.example.ui.screens.FormulaLabScreen
 import com.example.ui.screens.ProgressReportScreen
-import com.example.ui.screens.QuestionBankScreen
+import com.example.ui.screens.ReadArchiveScreen
+import com.example.ui.screens.TrackHubScreen
 import com.example.ui.screens.UserHeaderBar
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.BrightCyan
@@ -100,9 +102,9 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
-const val ROUTE_DASHBOARD = "dashboard"
-const val ROUTE_QUESTIONS = "questions"
-const val ROUTE_LAB = "formula_lab"
+const val ROUTE_NETWORKING = "networking"
+const val ROUTE_OPERATOR = "operator"
+const val ROUTE_READ = "read_archive"
 const val ROUTE_EXAM = "exam"
 const val ROUTE_REPORTS = "reports"
 
@@ -117,28 +119,28 @@ private data class NavTabItem(
 
 private val navTabs = listOf(
     NavTabItem(
-        route = ROUTE_DASHBOARD,
-        labelBn = "হোম",
-        labelEn = "Home",
-        selectedIcon = Icons.Rounded.Home,
-        unselectedIcon = Icons.Outlined.Home,
-        testTag = "nav_home"
+        route = ROUTE_NETWORKING,
+        labelBn = "নেটওয়ার্কিং",
+        labelEn = "Networking",
+        selectedIcon = Icons.Rounded.Hub,
+        unselectedIcon = Icons.Outlined.Hub,
+        testTag = "nav_networking"
     ),
     NavTabItem(
-        route = ROUTE_QUESTIONS,
-        labelBn = "প্রশ্নব্যাংক",
-        labelEn = "Questions",
-        selectedIcon = Icons.AutoMirrored.Rounded.MenuBook,
-        unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
-        testTag = "nav_questions"
+        route = ROUTE_OPERATOR,
+        labelBn = "অপারেটর",
+        labelEn = "Operator",
+        selectedIcon = Icons.Rounded.Computer,
+        unselectedIcon = Icons.Outlined.Computer,
+        testTag = "nav_operator"
     ),
     NavTabItem(
-        route = ROUTE_LAB,
-        labelBn = "ফর্মুলা",
-        labelEn = "Formulas",
-        selectedIcon = Icons.Rounded.Calculate,
-        unselectedIcon = Icons.Outlined.Calculate,
-        testTag = "nav_lab"
+        route = ROUTE_READ,
+        labelBn = "পড়া হয়েছে",
+        labelEn = "Read",
+        selectedIcon = Icons.Rounded.DoneAll,
+        unselectedIcon = Icons.Outlined.DoneAll,
+        testTag = "nav_read"
     ),
     NavTabItem(
         route = ROUTE_EXAM,
@@ -161,6 +163,7 @@ private val navTabs = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             NetVivaRootApp()
@@ -205,6 +208,10 @@ fun NetVivaRootApp() {
     val latestAvailableRelease by updateViewModel.latestAvailableRelease.collectAsStateWithLifecycle()
 
     val firebaseAuth = remember(context) { AuthManager.getAuthOrNull(context) }
+    val networkMonitor = remember(context) { NetworkMonitor(context.applicationContext) }
+    DisposableEffect(networkMonitor) {
+        onDispose { networkMonitor.unregister() }
+    }
     val persistedTheme by themePrefs.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val persistedLanguage by themePrefs.appLanguageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BN)
     val persistedSession by themePrefs.authSessionFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -356,6 +363,7 @@ fun NetVivaRootApp() {
                             firebaseAuth = firebaseAuth,
                             firebaseUser = currentUser,
                             themePrefs = themePrefs,
+                            networkMonitor = networkMonitor,
                             onExitOfflineMode = { offlineStudyMode = false }
                         )
                     }
@@ -373,6 +381,7 @@ private fun NetVivaMainShell(
     firebaseAuth: FirebaseAuth?,
     firebaseUser: FirebaseUser?,
     themePrefs: ThemePreferences,
+    networkMonitor: NetworkMonitor,
     onExitOfflineMode: () -> Unit
 ) {
     val currentUserId = activeSession.uid
@@ -397,7 +406,10 @@ private fun NetVivaMainShell(
                     userRepo = UserProgressRepository(db = firestoreDb, auth = firebaseAuth),
                     syncService = GitHubSyncService(),
                     themePrefs = themePrefs,
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    isOnline = networkMonitor.isOnline,
+                    isOnlineNow = networkMonitor::isCurrentlyOnline,
+                    firebaseAuth = firebaseAuth
                 )
             }
         }
@@ -408,9 +420,11 @@ private fun NetVivaMainShell(
     val credentialManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
 
-    LaunchedEffect(currentUserId, firebaseAuth, firebaseUser, credentialManager) {
-        if (firebaseAuth != null && firebaseUser == null && credentialManager != null) {
+    LaunchedEffect(isOnline, currentUserId, firebaseAuth, firebaseUser, credentialManager) {
+        if (isOnline && firebaseAuth != null && firebaseUser == null && credentialManager != null) {
             AuthManager.attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -423,7 +437,7 @@ private fun NetVivaMainShell(
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: ROUTE_DASHBOARD
+    val currentRoute = backStackEntry?.destination?.route ?: ROUTE_NETWORKING
 
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
@@ -432,22 +446,33 @@ private fun NetVivaMainShell(
     val examAttemptsState by viewModel.examAttemptsState.collectAsStateWithLifecycle()
     val bookmarkedIds by viewModel.bookmarkedIds.collectAsStateWithLifecycle()
     val attemptedIds by viewModel.attemptedIds.collectAsStateWithLifecycle()
+    val readIds by viewModel.readIds.collectAsStateWithLifecycle()
+    val readArchiveQuestions by viewModel.readArchiveQuestions.collectAsStateWithLifecycle()
+    val totalReadCount by viewModel.totalReadCount.collectAsStateWithLifecycle()
+    val readTrackFilter by viewModel.readTrackFilter.collectAsStateWithLifecycle()
+    val readTopicFilter by viewModel.readTopicFilter.collectAsStateWithLifecycle()
+    val readSearchQuery by viewModel.readSearchQuery.collectAsStateWithLifecycle()
+
     val unseenExamCount by viewModel.unseenExamCount.collectAsStateWithLifecycle()
-    val totalQuestions by viewModel.totalQuestionCount.collectAsStateWithLifecycle()
-    val topicCounts by viewModel.topicCounts.collectAsStateWithLifecycle()
+    val netTotalQuestions by viewModel.netTotalQuestionCount.collectAsStateWithLifecycle()
+    val opTotalQuestions by viewModel.opTotalQuestionCount.collectAsStateWithLifecycle()
+    val netTopicCounts by viewModel.netTopicCounts.collectAsStateWithLifecycle()
+    val opTopicCounts by viewModel.opTopicCounts.collectAsStateWithLifecycle()
 
-    val questions by viewModel.questions.collectAsStateWithLifecycle()
-    val filteredMatchCount by viewModel.filteredMatchCount.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val selectedTopic by viewModel.selectedTopic.collectAsStateWithLifecycle()
-    val selectedType by viewModel.selectedType.collectAsStateWithLifecycle()
-    val selectedDifficulty by viewModel.selectedDifficulty.collectAsStateWithLifecycle()
-    val attemptedFilter by viewModel.attemptedFilter.collectAsStateWithLifecycle()
-    val bookmarkedOnly by viewModel.bookmarkedOnly.collectAsStateWithLifecycle()
+    val netFilter by viewModel.netFilter.collectAsStateWithLifecycle()
+    val netQuestions by viewModel.netQuestions.collectAsStateWithLifecycle()
+    val netFilteredCount by viewModel.netFilteredCount.collectAsStateWithLifecycle()
+    val opFilter by viewModel.opFilter.collectAsStateWithLifecycle()
+    val opQuestions by viewModel.opQuestions.collectAsStateWithLifecycle()
+    val opFilteredCount by viewModel.opFilteredCount.collectAsStateWithLifecycle()
 
-    val formulas by viewModel.formulas.collectAsStateWithLifecycle()
-    val formulaTopic by viewModel.formulaTopic.collectAsStateWithLifecycle()
-    val formulaQuery by viewModel.formulaQuery.collectAsStateWithLifecycle()
+    val netFormulas by viewModel.netFormulas.collectAsStateWithLifecycle()
+    val netFormulaTopic by viewModel.netFormulaTopic.collectAsStateWithLifecycle()
+    val netFormulaQuery by viewModel.netFormulaQuery.collectAsStateWithLifecycle()
+    val opFormulas by viewModel.opFormulas.collectAsStateWithLifecycle()
+    val opFormulaTopic by viewModel.opFormulaTopic.collectAsStateWithLifecycle()
+    val opFormulaQuery by viewModel.opFormulaQuery.collectAsStateWithLifecycle()
+
     val subnetIp by viewModel.subnetIp.collectAsStateWithLifecycle()
     val subnetPrefix by viewModel.subnetPrefix.collectAsStateWithLifecycle()
     val subnetResult by viewModel.subnetResult.collectAsStateWithLifecycle()
@@ -463,7 +488,9 @@ private fun NetVivaMainShell(
         ?: firebaseUser?.displayName?.ifBlank { null }
         ?: activeSession.displayName.ifBlank { null }
         ?: tr("NetViva শিক্ষার্থী", "NetViva Learner")
-    val examAttempts = (examAttemptsState as? UiState.Success)?.data ?: emptyList()
+    val activeEmail = profileData?.email?.ifBlank { null }
+        ?: firebaseUser?.email?.ifBlank { null }
+        ?: activeSession.email
 
     fun navigateToTab(route: String) {
         navController.navigate(route) {
@@ -569,93 +596,130 @@ private fun NetVivaMainShell(
                     Box(modifier = Modifier.weight(1f)) {
                         NavHost(
                             navController = navController,
-                            startDestination = ROUTE_DASHBOARD
+                            startDestination = ROUTE_NETWORKING
                         ) {
-                        composable(ROUTE_DASHBOARD) {
-                            DashboardScreen(
-                                displayName = displayName,
-                                totalQuestions = totalQuestions,
-                                attemptedCount = attemptedIds.size,
-                                bookmarkCount = bookmarkedIds.size,
-                                examAttempts = examAttempts,
-                                studentLevel = studentLevel,
-                                topicCounts = topicCounts,
-                                onOpenTopicQuestions = { topicKey ->
-                                    viewModel.selectTopicFilter(topicKey)
-                                    navigateToTab(ROUTE_QUESTIONS)
-                                },
-                                onStartQuickExam = { navigateToTab(ROUTE_EXAM) },
-                                onOpenSubnetLab = { navigateToTab(ROUTE_LAB) },
-                                onOpenReports = { navigateToTab(ROUTE_REPORTS) }
-                            )
+                            composable(ROUTE_NETWORKING) {
+                                TrackHubScreen(
+                                    track = StudyTrack.NETWORKING,
+                                    displayName = displayName,
+                                    totalTrackQuestions = netTotalQuestions,
+                                    trackReadCount = totalReadCount,
+                                    bookmarkCount = bookmarkedIds.size,
+                                    studentLevel = studentLevel,
+                                    topicCounts = netTopicCounts,
+                                    filterState = netFilter,
+                                    questions = netQuestions,
+                                    filteredMatchedCount = netFilteredCount,
+                                    bookmarkedIds = bookmarkedIds,
+                                    attemptedIds = attemptedIds,
+                                    readIds = readIds,
+                                    formulas = netFormulas,
+                                    formulaTopic = netFormulaTopic,
+                                    formulaQuery = netFormulaQuery,
+                                    subnetIp = subnetIp,
+                                    subnetPrefix = subnetPrefix,
+                                    subnetResult = subnetResult,
+                                    packetBytes = packetBytes,
+                                    bandwidthMbps = bandwidthMbps,
+                                    distanceKm = distanceKm,
+                                    delayResult = delayResult,
+                                    onUpdateFilter = { transform ->
+                                        viewModel.updateTrackFilter(StudyTrack.NETWORKING, transform)
+                                    },
+                                    onToggleBookmark = viewModel::toggleBookmark,
+                                    onToggleRead = viewModel::toggleReadQuestion,
+                                    onIpChange = viewModel::updateSubnetIp,
+                                    onPrefixChange = viewModel::updateSubnetPrefix,
+                                    onDelayInputChange = viewModel::updateDelayInputs,
+                                    onFormulaTopicChange = viewModel::updateNetFormulaTopic,
+                                    onFormulaQueryChange = viewModel::updateNetFormulaQuery,
+                                    onStartTrackExam = { trackKey ->
+                                        viewModel.updateExamConfig(track = trackKey)
+                                        navigateToTab(ROUTE_EXAM)
+                                    }
+                                )
+                            }
+                            composable(ROUTE_OPERATOR) {
+                                TrackHubScreen(
+                                    track = StudyTrack.COMPUTER_OPERATOR,
+                                    displayName = displayName,
+                                    totalTrackQuestions = opTotalQuestions,
+                                    trackReadCount = totalReadCount,
+                                    bookmarkCount = bookmarkedIds.size,
+                                    studentLevel = studentLevel,
+                                    topicCounts = opTopicCounts,
+                                    filterState = opFilter,
+                                    questions = opQuestions,
+                                    filteredMatchedCount = opFilteredCount,
+                                    bookmarkedIds = bookmarkedIds,
+                                    attemptedIds = attemptedIds,
+                                    readIds = readIds,
+                                    formulas = opFormulas,
+                                    formulaTopic = opFormulaTopic,
+                                    formulaQuery = opFormulaQuery,
+                                    onUpdateFilter = { transform ->
+                                        viewModel.updateTrackFilter(StudyTrack.COMPUTER_OPERATOR, transform)
+                                    },
+                                    onToggleBookmark = viewModel::toggleBookmark,
+                                    onToggleRead = viewModel::toggleReadQuestion,
+                                    onFormulaTopicChange = viewModel::updateOpFormulaTopic,
+                                    onFormulaQueryChange = viewModel::updateOpFormulaQuery,
+                                    onStartTrackExam = { trackKey ->
+                                        viewModel.updateExamConfig(track = trackKey)
+                                        navigateToTab(ROUTE_EXAM)
+                                    }
+                                )
+                            }
+                            composable(ROUTE_READ) {
+                                ReadArchiveScreen(
+                                    activeEmail = activeEmail,
+                                    readItems = readArchiveQuestions,
+                                    totalReadCount = totalReadCount,
+                                    trackFilter = readTrackFilter,
+                                    topicFilter = readTopicFilter,
+                                    searchQuery = readSearchQuery,
+                                    isOnline = isOnline,
+                                    pendingSyncCount = pendingSyncCount,
+                                    onTrackFilterChange = viewModel::updateReadTrackFilter,
+                                    onTopicFilterChange = viewModel::updateReadTopicFilter,
+                                    onSearchChange = viewModel::updateReadSearchQuery,
+                                    onMarkUnread = viewModel::markQuestionUnread
+                                )
+                            }
+                            composable(ROUTE_EXAM) {
+                                ExamScreen(
+                                    displayName = displayName,
+                                    studentLevel = studentLevel,
+                                    examState = examUiState,
+                                    unseenCountForConfig = unseenExamCount,
+                                    attemptedTotalCount = attemptedIds.size,
+                                    readIds = readIds,
+                                    isOnline = isOnline,
+                                    pendingSyncCount = pendingSyncCount,
+                                    onUpdateConfig = viewModel::updateExamConfig,
+                                    onStartExam = viewModel::startTimedExam,
+                                    onSelectAnswer = viewModel::selectExamAnswer,
+                                    onUpdateWrittenAnswer = viewModel::updateWrittenAnswer,
+                                    onGoToQuestion = viewModel::goToExamQuestion,
+                                    onSubmitExam = viewModel::submitExam,
+                                    onToggleResultOutcome = viewModel::toggleResultQuestionOutcome,
+                                    onGradeWithAi = viewModel::gradeSingleQuestionWithAi,
+                                    onRegradeAllWithAi = viewModel::regradeAllWrittenWithAi,
+                                    onToggleRead = viewModel::toggleReadQuestion,
+                                    onResetExam = viewModel::resetExamToSetup,
+                                    onOpenProgressReport = { navigateToTab(ROUTE_REPORTS) }
+                                )
+                            }
+                            composable(ROUTE_REPORTS) {
+                                ProgressReportScreen(
+                                    attemptsState = examAttemptsState,
+                                    studentLevel = studentLevel,
+                                    isOnline = isOnline,
+                                    pendingSyncCount = pendingSyncCount,
+                                    onStartExamClick = { navigateToTab(ROUTE_EXAM) }
+                                )
+                            }
                         }
-                        composable(ROUTE_QUESTIONS) {
-                            QuestionBankScreen(
-                                questions = questions,
-                                totalMatchedCount = filteredMatchCount,
-                                searchQuery = searchQuery,
-                                selectedTopic = selectedTopic,
-                                selectedType = selectedType,
-                                selectedDifficulty = selectedDifficulty,
-                                attemptedFilter = attemptedFilter,
-                                bookmarkedOnly = bookmarkedOnly,
-                                bookmarkedIds = bookmarkedIds,
-                                attemptedIds = attemptedIds,
-                                onSearchChange = viewModel::updateSearchQuery,
-                                onSelectTopic = viewModel::selectTopicFilter,
-                                onSelectType = viewModel::selectTypeFilter,
-                                onSelectDifficulty = viewModel::selectDifficultyFilter,
-                                onSelectAttemptedFilter = viewModel::selectAttemptedFilter,
-                                onToggleBookmarkedOnly = viewModel::toggleBookmarkedOnly,
-                                onToggleBookmark = viewModel::toggleBookmark,
-                                onLoadMore = viewModel::loadMoreQuestions
-                            )
-                        }
-                        composable(ROUTE_LAB) {
-                            FormulaLabScreen(
-                                subnetIp = subnetIp,
-                                subnetPrefix = subnetPrefix,
-                                subnetResult = subnetResult,
-                                packetBytes = packetBytes,
-                                bandwidthMbps = bandwidthMbps,
-                                distanceKm = distanceKm,
-                                delayResult = delayResult,
-                                formulas = formulas,
-                                formulaTopic = formulaTopic,
-                                formulaQuery = formulaQuery,
-                                onIpChange = viewModel::updateSubnetIp,
-                                onPrefixChange = viewModel::updateSubnetPrefix,
-                                onDelayInputChange = viewModel::updateDelayInputs,
-                                onFormulaTopicChange = viewModel::updateFormulaTopic,
-                                onFormulaQueryChange = viewModel::updateFormulaQuery
-                            )
-                        }
-                        composable(ROUTE_EXAM) {
-                            ExamScreen(
-                                displayName = displayName,
-                                studentLevel = studentLevel,
-                                examState = examUiState,
-                                unseenCountForConfig = unseenExamCount,
-                                attemptedTotalCount = attemptedIds.size,
-                                onUpdateConfig = viewModel::updateExamConfig,
-                                onStartExam = viewModel::startTimedExam,
-                                onSelectAnswer = viewModel::selectExamAnswer,
-                                onUpdateWrittenAnswer = viewModel::updateWrittenAnswer,
-                                onGoToQuestion = viewModel::goToExamQuestion,
-                                onSubmitExam = viewModel::submitExam,
-                                onToggleResultOutcome = viewModel::toggleResultQuestionOutcome,
-                                onResetExam = viewModel::resetExamToSetup,
-                                onOpenProgressReport = { navigateToTab(ROUTE_REPORTS) }
-                            )
-                        }
-                        composable(ROUTE_REPORTS) {
-                            ProgressReportScreen(
-                                attemptsState = examAttemptsState,
-                                studentLevel = studentLevel,
-                                onStartExamClick = { navigateToTab(ROUTE_EXAM) }
-                            )
-                        }
-                    }
                     }
                 }
             }

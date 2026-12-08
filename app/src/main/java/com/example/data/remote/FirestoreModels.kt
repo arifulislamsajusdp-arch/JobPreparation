@@ -62,6 +62,23 @@ data class AttemptedQuestionRecord(
 
 @Keep
 @IgnoreExtraProperties
+data class ReadQuestionRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val questionId: String = "",
+    val track: String = "NETWORKING",
+    val topic: String = "",
+    val questionType: String = "MCQ",
+    val difficulty: String = "MEDIUM",
+    val questionBn: String = "",
+    val answerBn: String = "",
+    val explanationBn: String = "",
+    val englishFormulaOrCli: String = "",
+    @ServerTimestamp val readAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class PublicQuestionDto(
     @DocumentId val id: String = "",
     val topic: String = "",

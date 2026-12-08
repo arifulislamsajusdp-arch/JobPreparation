@@ -4,12 +4,13 @@ import com.example.data.local.Difficulty
 import com.example.data.local.NetTopic
 import com.example.data.local.QuestionEntity
 import com.example.data.local.QuestionType
+import com.example.data.local.StudyTrack
 import java.util.Locale
 import kotlin.random.Random
 
 /**
- * Generates mathematically verified, non-repeating networking interview questions offline
- * whenever the user has already taken all unseen questions in a filter.
+ * Generates mathematically verified, non-repeating questions offline for both
+ * Networking and Computer Operator tracks.
  */
 object ProceduralQuestionGenerator {
 
@@ -19,14 +20,15 @@ object ProceduralQuestionGenerator {
         difficultyFilter: String,
         examMode: String,
         existingPrompts: Set<String> = emptySet(),
-        rng: Random = Random(System.nanoTime())
+        rng: Random = Random(System.nanoTime()),
+        trackFilter: String = "ALL"
     ): List<QuestionEntity> {
         if (count <= 0) return emptyList()
 
         val generated = mutableListOf<QuestionEntity>()
         val seenPrompts = existingPrompts.toMutableSet()
         val candidateTopics = if (topicFilter == "ALL") {
-            NetTopic.entries.map { it.key }
+            NetTopic.topicsForTrack(trackFilter).map { it.key }
         } else {
             listOf(topicFilter)
         }
@@ -62,6 +64,42 @@ object ProceduralQuestionGenerator {
         return generated
     }
 
+    fun generateIndexedQuestion(
+        id: String,
+        trackFilter: String,
+        topicFilter: String,
+        difficultyFilter: String,
+        forcedTypeKey: String,
+        seed: Long,
+        index: Int
+    ): QuestionEntity {
+        val mixedSeed = seed xor ((index.toLong() + 1L) * 0x9E3779B97F4A7C15uL.toLong()) xor forcedTypeKey.hashCode().toLong()
+        val rng = Random(mixedSeed)
+        val candidateTopics = if (topicFilter == "ALL") {
+            NetTopic.topicsForTrack(trackFilter)
+        } else {
+            listOf(NetTopic.fromKey(topicFilter))
+        }
+        val chosenTopic = candidateTopics[rng.nextInt(candidateTopics.size)]
+        val chosenDifficulty = if (difficultyFilter == "ALL") {
+            Difficulty.entries[rng.nextInt(Difficulty.entries.size)].key
+        } else {
+            difficultyFilter
+        }
+        val resolvedType = if (forcedTypeKey == QuestionType.WRITTEN.key && rng.nextInt(4) == 0) {
+            QuestionType.CALCULATION.key
+        } else {
+            forcedTypeKey
+        }
+        return generateForTopic(
+            id = id,
+            topicKey = chosenTopic.key,
+            difficultyKey = chosenDifficulty,
+            questionTypeKey = resolvedType,
+            rng = rng
+        )
+    }
+
     private fun resolveQuestionType(examMode: String, rng: Random): String = when (examMode.uppercase()) {
         "MCQ" -> QuestionType.MCQ.key
         "WRITTEN" -> if (rng.nextBoolean()) QuestionType.WRITTEN.key else QuestionType.CALCULATION.key
@@ -81,7 +119,17 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        return when (NetTopic.fromKey(topicKey)) {
+        val topic = NetTopic.fromKey(topicKey)
+        if (topic.track == StudyTrack.COMPUTER_OPERATOR) {
+            return OperatorProceduralGenerator.generateForTopic(
+                id = id,
+                topic = topic,
+                difficultyKey = difficultyKey,
+                questionTypeKey = questionTypeKey,
+                rng = rng
+            )
+        }
+        return when (topic) {
             NetTopic.SUBNETTING -> generateSubnettingQuestion(id, difficultyKey, questionTypeKey, rng)
             NetTopic.TCP_IP -> generateTcpIpDelayOrHeaderQuestion(id, difficultyKey, questionTypeKey, rng)
             NetTopic.ROUTING -> generateRoutingQuestion(id, difficultyKey, questionTypeKey, rng)
@@ -92,6 +140,7 @@ object ProceduralQuestionGenerator {
             NetTopic.SECURITY -> generateSecurityQuestion(id, difficultyKey, questionTypeKey, rng)
             NetTopic.CLOUD_SDN -> generateCloudSdnQuestion(id, difficultyKey, questionTypeKey, rng)
             NetTopic.CLI_TOOLS -> generateCliToolsQuestion(id, difficultyKey, questionTypeKey, rng)
+            else -> generateSubnettingQuestion(id, difficultyKey, questionTypeKey, rng)
         }
     }
 
@@ -120,7 +169,6 @@ object ProceduralQuestionGenerator {
 
         return when (rng.nextInt(4)) {
             0 -> {
-                // Network & Broadcast calculation
                 val qPrompt = "$ip/$prefix অ্যাড্রেসটির Network Address এবং Broadcast Address কত?"
                 val ans = "Network Address: ${res.networkAddress}, Broadcast Address: ${res.broadcastAddress} (Mask: ${res.subnetMask}, Usable Hosts: ${res.usableHosts})।"
                 val alt1 = SubnetCalculator.calculate(ip, (prefix - 1).coerceAtLeast(8))
@@ -152,7 +200,6 @@ object ProceduralQuestionGenerator {
                 )
             }
             1 -> {
-                // Usable host count & range
                 val qPrompt = "$ip/$prefix নেটওয়ার্কে মোট কতটি ব্যবহারযোগ্য হোস্ট (Usable Hosts) এবং প্রথম-শেষ হোস্ট IP কত?"
                 val ans = "মোট Usable Hosts = ${res.usableHosts}টি; প্রথম হোস্ট: ${res.firstUsableHost} এবং শেষ হোস্ট: ${res.lastUsableHost}।"
                 val options = buildUniqueOptions(
@@ -181,7 +228,6 @@ object ProceduralQuestionGenerator {
                 )
             }
             2 -> {
-                // Wildcard mask for ACL / OSPF
                 val qPrompt = "OSPF বা ACL কনফিগারেশনের জন্য $ip/$prefix-এর Subnet Mask ও Wildcard Mask কত?"
                 val ans = "Subnet Mask: ${res.subnetMask} এবং Wildcard Mask: ${res.wildcardMask}।"
                 val options = buildUniqueOptions(
@@ -210,9 +256,7 @@ object ProceduralQuestionGenerator {
                 )
             }
             else -> {
-                // VLSM host requirement sizing
-                val hostNeeds = listOf(6, 12, 25, 45, 90, 120, 210, 480)
-                val requiredHosts = hostNeeds[rng.nextInt(hostNeeds.size)]
+                val requiredHosts = rng.nextInt(5, 950)
                 var chosenP = 30
                 for (p in 30 downTo 20) {
                     val usable = (1L shl (32 - p)) - 2L
@@ -221,11 +265,12 @@ object ProceduralQuestionGenerator {
                         break
                     }
                 }
-                val sized = SubnetCalculator.calculate("192.168.10.0", chosenP)
-                val qPrompt = "VLSM ডিজাইনে একটি ব্রাঞ্চ অফিসে কমপক্ষে $requiredHosts টি হোস্টের জন্য সবচেয়ে উপযুক্ত CIDR প্রিফিক্স ও Subnet Mask কোনটি?"
+                val branchNet = "192.168.${rng.nextInt(1, 200)}.0"
+                val sized = SubnetCalculator.calculate(branchNet, chosenP)
+                val qPrompt = "VLSM ডিজাইনে ($branchNet) ব্রাঞ্চ অফিসে কমপক্ষে $requiredHosts টি হোস্টের জন্য সবচেয়ে উপযুক্ত CIDR প্রিফিক্স ও Subnet Mask কোনটি?"
                 val ans = "সর্বোত্তম প্রিফিক্স /$chosenP (Subnet Mask: ${sized.subnetMask}), যেখানে মোট ${sized.usableHosts}টি ব্যবহারযোগ্য হোস্ট পাওয়া যায়।"
-                val wrongSmall = SubnetCalculator.calculate("192.168.10.0", (chosenP + 1).coerceAtMost(30))
-                val wrongBig = SubnetCalculator.calculate("192.168.10.0", (chosenP - 2).coerceAtLeast(16))
+                val wrongSmall = SubnetCalculator.calculate(branchNet, (chosenP + 1).coerceAtMost(30))
+                val wrongBig = SubnetCalculator.calculate(branchNet, (chosenP - 2).coerceAtLeast(16))
                 val options = buildUniqueOptions(
                     correct = "/$chosenP (${sized.subnetMask}) — ${sized.usableHosts}টি হোস্ট",
                     distractors = listOf(
@@ -260,26 +305,22 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        val packetSizes = listOf(500, 1000, 1250, 1500, 2500, 4000, 5000)
-        val bandwidths = listOf(2, 5, 10, 20, 50, 100)
-        val distances = listOf(20, 50, 100, 200, 500, 1000)
-
-        val pkt = packetSizes[rng.nextInt(packetSizes.size)]
-        val bw = bandwidths[rng.nextInt(bandwidths.size)]
-        val dist = distances[rng.nextInt(distances.size)]
+        val pkt = rng.nextInt(128, 9000)
+        val bw = rng.nextInt(1, 1000)
+        val dist = rng.nextInt(5, 4000)
         val res = SubnetCalculator.calculateDelay(pkt.toDouble(), bw.toDouble(), dist.toDouble())
-        val transStr = String.format(Locale.US, "%.2f ms", res.transmissionMs)
-        val propStr = String.format(Locale.US, "%.2f ms", res.propagationMs)
-        val totalStr = String.format(Locale.US, "%.2f ms", res.totalMs)
+        val transStr = String.format(Locale.US, "%.3f ms", res.transmissionMs)
+        val propStr = String.format(Locale.US, "%.3f ms", res.propagationMs)
+        val totalStr = String.format(Locale.US, "%.3f ms", res.totalMs)
 
         val qPrompt = "$pkt Bytes-এর একটি প্যাকেট $bw Mbps লিংকে $dist km ফাইবার অপটিক দূরত্ব (বেগ 2×10^8 m/s) অতিক্রম করলে Transmission Delay এবং Total Delay কত?"
         val ans = "Transmission Delay = $transStr, Propagation Delay = $propStr এবং Total Delay = $totalStr।"
         val options = buildUniqueOptions(
             correct = "Tx: $transStr, Total: $totalStr",
             distractors = listOf(
-                "Tx: ${String.format(Locale.US, "%.2f ms", res.transmissionMs / 8.0)}, Total: ${String.format(Locale.US, "%.2f ms", res.totalMs / 4.0)}",
-                "Tx: $propStr, Total: ${String.format(Locale.US, "%.2f ms", res.totalMs * 2.0)}",
-                "Tx: ${String.format(Locale.US, "%.2f ms", res.transmissionMs * 2.0)}, Total: ${String.format(Locale.US, "%.2f ms", res.totalMs + 5.0)}"
+                "Tx: ${String.format(Locale.US, "%.3f ms", res.transmissionMs / 8.0)}, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs / 4.0)}",
+                "Tx: $propStr, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs * 2.0)}",
+                "Tx: ${String.format(Locale.US, "%.3f ms", res.transmissionMs * 2.0)}, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs + 5.0)}"
             ),
             rng = rng
         )
@@ -307,7 +348,6 @@ object ProceduralQuestionGenerator {
         rng: Random
     ): QuestionEntity {
         return if (rng.nextBoolean()) {
-            // Administrative Distance comparison
             data class AdProto(val name: String, val ad: Int)
             val protos = listOf(
                 AdProto("Directly Connected", 0),
@@ -321,7 +361,7 @@ object ProceduralQuestionGenerator {
             )
             val picked = protos.shuffled(rng).take(3)
             val winner = picked.minBy { it.ad }
-            val prefixStr = listOf("10.20.30.0/24", "172.16.40.0/24", "192.168.88.0/24")[rng.nextInt(3)]
+            val prefixStr = "${rng.nextInt(10, 172)}.${rng.nextInt(1, 250)}.${rng.nextInt(1, 250)}.0/24"
             val qPrompt = "একই প্রিফিক্স $prefixStr এর জন্য রাউটারে ${picked[0].name} (AD=${picked[0].ad}), ${picked[1].name} (AD=${picked[1].ad}) এবং ${picked[2].name} (AD=${picked[2].ad}) রুট আছে। রাউটার কোন রুটটি রাউটিং টেবিলে ইনস্টল করবে?"
             val ans = "${winner.name} রুটটি নির্বাচিত হবে, কারণ এর Administrative Distance (${winner.ad}) সবচেয়ে কম।"
             val options = buildUniqueOptions(
@@ -345,15 +385,14 @@ object ProceduralQuestionGenerator {
                 version = 100
             )
         } else {
-            // OSPF Cost calculation
-            val refBwMbps = listOf(100, 1000, 10000)[rng.nextInt(3)]
-            val linkBwMbps = listOf(10, 50, 100, 1000).filter { it <= refBwMbps }.random(rng)
+            val refBwMbps = listOf(100, 1000, 10000, 100000)[rng.nextInt(4)]
+            val linkBwMbps = listOf(5, 10, 20, 50, 100, 500, 1000).filter { it <= refBwMbps }.random(rng)
             val cost = (refBwMbps / linkBwMbps).coerceAtLeast(1)
             val qPrompt = "OSPF Reference Bandwidth যদি $refBwMbps Mbps সেট করা থাকে, তবে একটি $linkBwMbps Mbps লিংকের OSPF Cost কত হবে?"
             val ans = "OSPF Cost = $cost (সূত্র: Reference Bandwidth / Interface Bandwidth = $refBwMbps / $linkBwMbps)।"
             val options = buildUniqueOptions(
                 correct = "$cost",
-                distractors = listOf("${cost * 10}", "${(cost + 5)}", "${(linkBwMbps / 10).coerceAtLeast(2)}"),
+                distractors = listOf("${cost * 10}", "${cost + 5}", "${(linkBwMbps / 5).coerceAtLeast(2)}"),
                 rng = rng
             )
             QuestionEntity(
@@ -395,7 +434,8 @@ object ProceduralQuestionGenerator {
         )
         val picked = services[rng.nextInt(services.size)]
         val others = services.filter { it != picked }.shuffled(rng).take(3)
-        val qPrompt = "একজন নেটওয়ার্ক অ্যাডমিনিস্ট্রেটর ফায়ারওয়ালে '${picked.service}' (${picked.roleBn}) ট্রাফিক অনুমতি দিতে চান। কোন পোর্ট ও ট্রান্সপোর্ট প্রোটোকল Allow করতে হবে?"
+        val zoneNo = rng.nextInt(10, 999)
+        val qPrompt = "ফায়ারওয়াল পলিসি #$zoneNo-এ '${picked.service}' (${picked.roleBn}) ট্রাফিক অনুমতি দিতে কোন পোর্ট ও ট্রান্সপোর্ট প্রোটোকল Allow করতে হবে?"
         val ans = "Port ${picked.port} (${picked.transport}) অনুমতি দিতে হবে; ${picked.service} ${picked.roleBn}-এর জন্য ব্যবহৃত হয়।"
         val options = buildUniqueOptions(
             correct = "Port ${picked.port} (${picked.transport})",
@@ -425,8 +465,8 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        val deviceCount = listOf(4, 6, 8, 12, 16, 20)[rng.nextInt(6)]
-        val perDeviceWatts = listOf(7, 12, 15, 22, 25)[rng.nextInt(5)]
+        val deviceCount = rng.nextInt(2, 48)
+        val perDeviceWatts = rng.nextInt(5, 29)
         val totalWatts = deviceCount * perDeviceWatts
         val stdNeeded = if (perDeviceWatts <= 15) "IEEE 802.3af (PoE)" else "IEEE 802.3at (PoE+)"
 
@@ -435,7 +475,7 @@ object ProceduralQuestionGenerator {
         val options = buildUniqueOptions(
             correct = "$totalWatts W ($stdNeeded)",
             distractors = listOf(
-                "${totalWatts / 2} W (IEEE 802.1Q)",
+                "${(totalWatts / 2).coerceAtLeast(10)} W (IEEE 802.1Q)",
                 "${totalWatts + 180} W (IEEE 802.11ax)",
                 "${deviceCount + perDeviceWatts} W (IEEE 802.3u)"
             ),
@@ -476,7 +516,8 @@ object ProceduralQuestionGenerator {
         )
         val picked = layers[rng.nextInt(layers.size)]
         val others = layers.filter { it != picked }.shuffled(rng).take(3)
-        val qPrompt = "OSI মডেলের Layer ${picked.num} (${picked.name})-এর ডেটা ইউনিট (PDU) এবং প্রধান উপাদান কোনগুলো?"
+        val nodeTag = rng.nextInt(1, 500)
+        val qPrompt = "প্যাকেট ট্রেসিং #$nodeTag অনুযায়ী OSI মডেলের Layer ${picked.num} (${picked.name})-এর ডেটা ইউনিট (PDU) এবং প্রধান উপাদান কোনগুলো?"
         val ans = "Layer ${picked.num} (${picked.name})-এর PDU হলো '${picked.pdu}' এবং এটি '${picked.deviceOrProto}' নিয়ে কাজ করে।"
         val options = buildUniqueOptions(
             correct = "PDU: ${picked.pdu} (${picked.deviceOrProto})",
@@ -506,9 +547,9 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        val vlanId = listOf(10, 20, 30, 40, 50, 99, 100, 200)[rng.nextInt(8)]
+        val vlanId = rng.nextInt(10, 4000)
         val dept = listOf("HR", "Finance", "Engineering", "Guest Wi-Fi", "VoIP")[rng.nextInt(5)]
-        val iface = "GigabitEthernet0/${rng.nextInt(1, 24)}"
+        val iface = "GigabitEthernet${rng.nextInt(0, 3)}/${rng.nextInt(1, 48)}"
 
         return if (rng.nextBoolean()) {
             val qPrompt = "সুইচের $iface পোর্টে '$dept' ইউজার পিসি যুক্ত আছে, যাকে VLAN $vlanId-এ রাখতে হবে। সঠিক পোর্ট মোড ও কমান্ড কোনটি?"
@@ -538,7 +579,7 @@ object ProceduralQuestionGenerator {
                 version = 100
             )
         } else {
-            val prio = listOf(4096, 8192, 16384)[rng.nextInt(3)]
+            val prio = listOf(4096, 8192, 16384, 24576)[rng.nextInt(4)]
             val qPrompt = "STP (Spanning Tree Protocol)-এ একটি সুইচকে VLAN $vlanId-এর Root Bridge বানাতে এর Bridge Priority কত সেট করা ভালো (ডিফল্ট 32768)?"
             val ans = "সর্বনিম্ন Bridge Priority জেতে; তাই ডিফল্ট 32768-এর চেয়ে কম (যেমন $prio, যা 4096-এর গুণিতক) সেট করলে সুইচটি Root Bridge হবে।"
             val options = buildUniqueOptions(
@@ -574,16 +615,16 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        val subnetOctet = rng.nextInt(10, 99)
-        val blockIp = "192.168.$subnetOctet.0"
-        val qPrompt = "একটি Extended ACL-এ $blockIp/24 সাবনেট থেকে শুধু HTTPS (Port 443) ট্রাফিক ব্লক করে বাকি সব ট্রাফিক অনুমোদন করতে কোন নিয়ম অনুসরণ করতে হবে?"
-        val ans = "প্রথমে `deny tcp $blockIp 0.0.0.255 any eq 443` এবং পরে `permit ip any any` দিতে হবে, কারণ ACL-এর শেষে অদৃশ্য Implicit Deny থাকে।"
+        val blockIp = "192.168.${rng.nextInt(1, 250)}.0"
+        val port = listOf(443, 22, 3389, 8080)[rng.nextInt(4)]
+        val qPrompt = "একটি Extended ACL-এ $blockIp/24 সাবনেট থেকে শুধু Port $port ট্রাফিক ব্লক করে বাকি সব ট্রাফিক অনুমোদন করতে কোন নিয়ম অনুসরণ করতে হবে?"
+        val ans = "প্রথমে `deny tcp $blockIp 0.0.0.255 any eq $port` এবং পরে `permit ip any any` দিতে হবে, কারণ ACL-এর শেষে অদৃশ্য Implicit Deny থাকে।"
         val options = buildUniqueOptions(
-            correct = "আগে deny tcp ... eq 443, তারপর permit ip any any",
+            correct = "আগে deny tcp ... eq $port, তারপর permit ip any any",
             distractors = listOf(
-                "আগে permit ip any any, তারপর deny tcp ... eq 443",
-                "শুধু deny tcp ... eq 443 দিলেই বাকি সব অটো পাস হবে",
-                "Standard ACL দিয়ে Port 443 ব্লক করা"
+                "আগে permit ip any any, তারপর deny tcp ... eq $port",
+                "শুধু deny tcp ... eq $port দিলেই বাকি সব অটো পাস হবে",
+                "Standard ACL দিয়ে Port $port ব্লক করা"
             ),
             rng = rng
         )
@@ -595,10 +636,10 @@ object ProceduralQuestionGenerator {
             questionBn = qPrompt,
             answerBn = ans,
             explanationBn = "ACL উপর থেকে নিচে ক্রমানুসারে ম্যাচ হয় এবং পোর্ট নম্বর ফিল্টার করতে অবশ্যই Extended ACL লাগে।",
-            englishFormulaOrCli = "access-list 101 deny tcp $blockIp 0.0.0.255 any eq 443 | access-list 101 permit ip any any",
+            englishFormulaOrCli = "access-list 101 deny tcp $blockIp 0.0.0.255 any eq $port | access-list 101 permit ip any any",
             mcqOptionsJoined = options.first.joinToString("||"),
             correctOptionIndex = options.second,
-            keywordsEnOrBn = "deny,permit,443,implicit deny,extended",
+            keywordsEnOrBn = "deny,permit,$port,implicit deny,extended",
             tags = "Auto-Generated,ACL,Firewall,Security",
             version = 100
         )
@@ -610,10 +651,11 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
+        val serverCount = rng.nextInt(3, 12)
         val scenarios = listOf(
             Triple(
-                "৫টি ক্লাউড ওয়েব সার্ভারের সামনে একটি Reverse Proxy / Load Balancer বসানো হয়েছে। একটি সার্ভার ডাউন হলে ট্রাফিক কীভাবে নিয়ন্ত্রিত হয়?",
-                "Load Balancer-এর Health Check ব্যর্থ হওয়ামাত্র ডাউন সার্ভারটিকে রোটেশন থেকে সরিয়ে বাকি ৪টি সুস্থ সার্ভারে ট্রাফিক পাঠায়।",
+                "$serverCount টি ক্লাউড ওয়েব সার্ভারের সামনে একটি Reverse Proxy / Load Balancer বসানো হয়েছে। একটি সার্ভার ডাউন হলে ট্রাফিক কীভাবে নিয়ন্ত্রিত হয়?",
+                "Load Balancer-এর Health Check ব্যর্থ হওয়ামাত্র ডাউন সার্ভারটিকে রোটেশন থেকে সরিয়ে বাকি ${serverCount - 1}টি সুস্থ সার্ভারে ট্রাফিক পাঠায়।",
                 "Health Check (HTTP 200 / TCP) -> Failover to Healthy Backend Pool | Round-Robin / Least-Connections"
             ),
             Triple(
@@ -653,8 +695,9 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        val targetDomain = listOf("api.example.com", "portal.company.net", "mail.campus.edu")[rng.nextInt(3)]
-        val targetPort = listOf(443, 22, 5432, 8080)[rng.nextInt(4)]
+        val sub = rng.nextInt(1, 500)
+        val targetDomain = listOf("api$sub.example.com", "portal$sub.company.net", "mail$sub.campus.edu")[rng.nextInt(3)]
+        val targetPort = listOf(443, 22, 5432, 8080, 3306, 6379)[rng.nextInt(6)]
         val scenarios = listOf(
             Triple(
                 "$targetDomain-এর DNS রেকর্ড ও IP ম্যাপিং ঠিক আছে কি না Linux/Windows টার্মিনাল থেকে কীভাবে দ্রুত যাচাই করবেন?",

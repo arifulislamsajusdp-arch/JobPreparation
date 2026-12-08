@@ -162,7 +162,7 @@ fun UserHeaderBar(
                             color = Color.White
                         )
                         Text(
-                            text = tr("নেটওয়ার্কিং প্রস্তুতি", "Networking Prep"),
+                            text = tr("নেটওয়ার্কিং ও কম্পিউটার অপারেটর", "Networking & Operator Prep"),
                             style = MaterialTheme.typography.labelSmall,
                             color = BrightCyan
                         )

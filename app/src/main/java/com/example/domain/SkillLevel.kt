@@ -113,4 +113,106 @@ object SkillLevelCalculator {
         val tokens = officialAnswer.lowercase().split(" ", ",", "।", ".").filter { it.length >= 4 }.take(6)
         return tokens.any { normalized.contains(it) }
     }
+
+    fun evaluateWrittenRubric(
+        userAnswer: String,
+        keywords: List<String>,
+        officialAnswer: String,
+        formulaOrCli: String = ""
+    ): WrittenRubricScore {
+        val raw = userAnswer.trim()
+        if (raw.length < 3) {
+            return WrittenRubricScore(
+                scoreOutOf10 = 0,
+                isCorrect = false,
+                feedbackBn = "উত্তর লেখা হয়নি বা খুব সংক্ষিপ্ত।"
+            )
+        }
+
+        val normalized = normalizeForMatch(raw)
+        val compactUser = normalized.replace(" ", "")
+
+        val formulaTokens = extractTechnicalTokens(formulaOrCli)
+        val cleanKeywords = keywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        val combinedExpected = (cleanKeywords + formulaTokens).distinct()
+
+        if (combinedExpected.isNotEmpty()) {
+            val hits = combinedExpected.count { token ->
+                val compactToken = normalizeForMatch(token).replace(" ", "")
+                normalized.contains(token.lowercase()) ||
+                    (compactToken.length >= 2 && compactUser.contains(compactToken))
+            }
+            val ratio = hits.toDouble() / combinedExpected.size.toDouble()
+            val lengthBonus = when {
+                normalized.length >= 40 && hits > 0 -> 2
+                normalized.length >= 16 && hits > 0 -> 1
+                else -> 0
+            }
+            val rawScore = (ratio * 8.0).toInt() + lengthBonus
+            val score = rawScore.coerceIn(if (hits > 0) 2 else 0, 10)
+            val passed = score >= 5
+            val feedback = if (passed) {
+                "অফলাইন মূল্যায়ন ($score/10): কীওয়ার্ড ও ফর্মুলা ম্যাচ ($hits/${combinedExpected.size})।"
+            } else {
+                "অফলাইন মূল্যায়ন ($score/10): মূল কীওয়ার্ড/ফর্মুলা কম মিলেছে ($hits/${combinedExpected.size})।"
+            }
+            return WrittenRubricScore(
+                scoreOutOf10 = score,
+                isCorrect = passed,
+                feedbackBn = feedback
+            )
+        }
+
+        val tokens = (
+            officialAnswer.lowercase()
+                .split(" ", ",", "।", ".", ";", ":", "(", ")", "\n")
+                .map { it.trim() }
+                .filter { it.length >= 3 } +
+                formulaTokens
+            ).distinct().take(10)
+
+        val matched = tokens.count { token ->
+            val compactToken = normalizeForMatch(token).replace(" ", "")
+            normalized.contains(token) || (compactToken.length >= 2 && compactUser.contains(compactToken))
+        }
+        val ratio = if (tokens.isEmpty()) 0.0 else matched.toDouble() / tokens.size.toDouble()
+        val score = ((ratio * 9.0).toInt() + if (matched > 0) 1 else 0).coerceIn(0, 10)
+        val passed = score >= 5
+        return WrittenRubricScore(
+            scoreOutOf10 = score,
+            isCorrect = passed,
+            feedbackBn = if (passed) {
+                "অফলাইন মূল্যায়ন ($score/10): আদর্শ উত্তরের সাথে মূল কনসেপ্ট মিলেছে।"
+            } else {
+                "অফলাইন মূল্যায়ন ($score/10): আদর্শ উত্তরের মূল পয়েন্ট আরও যোগ করুন।"
+            }
+        )
+    }
+
+    private fun normalizeForMatch(input: String): String = input
+        .lowercase()
+        .replace("+", " + ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    private fun extractTechnicalTokens(formulaOrCli: String): List<String> {
+        if (formulaOrCli.isBlank()) return emptyList()
+        return formulaOrCli
+            .split(" ", ",", ";", "\n", "|", "(", ")", "=", "\"")
+            .map { it.trim().lowercase() }
+            .filter { token ->
+                token.length >= 2 && token !in STOP_WORDS
+            }
+            .distinct()
+            .take(6)
+    }
+
+    private val STOP_WORDS = setOf("or", "and", "the", "to", "in", "of", "for", "with", "on")
 }
+
+data class WrittenRubricScore(
+    val scoreOutOf10: Int,
+    val isCorrect: Boolean,
+    val feedbackBn: String
+)
+

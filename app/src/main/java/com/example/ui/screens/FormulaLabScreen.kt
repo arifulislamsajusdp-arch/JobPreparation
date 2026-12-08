@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.FormulaEntity
 import com.example.data.local.NetTopic
+import com.example.data.local.StudyTrack
 import com.example.domain.DelayResult
 import com.example.domain.SubnetResult
 import com.example.ui.theme.LocalAppLanguage
@@ -57,23 +60,24 @@ import kotlin.math.roundToInt
 
 @Composable
 fun FormulaLabScreen(
-    subnetIp: String,
-    subnetPrefix: Int,
-    subnetResult: SubnetResult,
-    packetBytes: String,
-    bandwidthMbps: String,
-    distanceKm: String,
-    delayResult: DelayResult,
+    track: StudyTrack = StudyTrack.NETWORKING,
+    subnetIp: String = "192.168.10.25",
+    subnetPrefix: Int = 26,
+    subnetResult: SubnetResult = SubnetResult(isValid = false),
+    packetBytes: String = "1500",
+    bandwidthMbps: String = "10",
+    distanceKm: String = "10",
+    delayResult: DelayResult = DelayResult(0.0, 0.0, 0.0, 0.0),
     formulas: List<FormulaEntity>,
     formulaTopic: String,
     formulaQuery: String,
-    onIpChange: (String) -> Unit,
-    onPrefixChange: (Int) -> Unit,
-    onDelayInputChange: (String?, String?, String?) -> Unit,
+    onIpChange: (String) -> Unit = {},
+    onPrefixChange: (Int) -> Unit = {},
+    onDelayInputChange: (String?, String?, String?) -> Unit = { _, _, _ -> },
     onFormulaTopicChange: (String) -> Unit,
     onFormulaQueryChange: (String) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(track) { mutableIntStateOf(0) }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -84,54 +88,212 @@ fun FormulaLabScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text(tr("ক্যালকুলেটর ল্যাব", "Calculator Lab")) },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Calculate,
-                            contentDescription = tr("সাবনেটিং ও ডিলে ক্যালকুলেটর", "Subnetting & Delay Calculator")
-                        )
-                    },
-                    modifier = Modifier.testTag("tab_subnet_calculator")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text(tr("ফর্মুলা ও CLI", "Formulas & CLI")) },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Functions,
-                            contentDescription = tr("ফর্মুলা শিট", "Formula Sheet")
-                        )
-                    },
-                    modifier = Modifier.testTag("tab_formula_sheet")
-                )
-            }
+            if (track == StudyTrack.NETWORKING) {
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text(tr("ক্যালকুলেটর ল্যাব", "Calculator Lab")) },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Calculate,
+                                contentDescription = tr("সাবনেটিং ও ডিলে ক্যালকুলেটর", "Subnetting & Delay Calculator")
+                            )
+                        },
+                        modifier = Modifier.testTag("tab_subnet_calculator")
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text(tr("ফর্মুলা ও CLI", "Formulas & CLI")) },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Functions,
+                                contentDescription = tr("ফর্মুলা শিট", "Formula Sheet")
+                            )
+                        },
+                        modifier = Modifier.testTag("tab_formula_sheet")
+                    )
+                }
 
-            if (selectedTab == 0) {
-                CalculatorLabContent(
-                    subnetIp = subnetIp,
-                    subnetPrefix = subnetPrefix,
-                    subnetResult = subnetResult,
-                    packetBytes = packetBytes,
-                    bandwidthMbps = bandwidthMbps,
-                    distanceKm = distanceKm,
-                    delayResult = delayResult,
-                    onIpChange = onIpChange,
-                    onPrefixChange = onPrefixChange,
-                    onDelayInputChange = onDelayInputChange
-                )
+                if (selectedTab == 0) {
+                    CalculatorLabContent(
+                        subnetIp = subnetIp,
+                        subnetPrefix = subnetPrefix,
+                        subnetResult = subnetResult,
+                        packetBytes = packetBytes,
+                        bandwidthMbps = bandwidthMbps,
+                        distanceKm = distanceKm,
+                        delayResult = delayResult,
+                        onIpChange = onIpChange,
+                        onPrefixChange = onPrefixChange,
+                        onDelayInputChange = onDelayInputChange
+                    )
+                } else {
+                    FormulaSheetContent(
+                        track = track,
+                        formulas = formulas,
+                        formulaTopic = formulaTopic,
+                        formulaQuery = formulaQuery,
+                        onTopicChange = onFormulaTopicChange,
+                        onQueryChange = onFormulaQueryChange
+                    )
+                }
             } else {
-                FormulaSheetContent(
-                    formulas = formulas,
-                    formulaTopic = formulaTopic,
-                    formulaQuery = formulaQuery,
-                    onTopicChange = onFormulaTopicChange,
-                    onQueryChange = onFormulaQueryChange
-                )
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text(tr("Excel ফর্মুলা ও শর্টকাট", "Formulas & Shortcuts")) },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Functions,
+                                contentDescription = tr("Excel ফর্মুলা ও শর্টকাট", "Formulas & Shortcuts")
+                            )
+                        },
+                        modifier = Modifier.testTag("tab_operator_formulas")
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text(tr("টাইপিং ও স্টোরেজ ল্যাব", "Typing & Storage Lab")) },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Keyboard,
+                                contentDescription = tr("টাইপিং ও স্টোরেজ ল্যাব", "Typing & Storage Lab")
+                            )
+                        },
+                        modifier = Modifier.testTag("tab_operator_lab")
+                    )
+                }
+
+                if (selectedTab == 0) {
+                    FormulaSheetContent(
+                        track = track,
+                        formulas = formulas,
+                        formulaTopic = formulaTopic,
+                        formulaQuery = formulaQuery,
+                        onTopicChange = onFormulaTopicChange,
+                        onQueryChange = onFormulaQueryChange
+                    )
+                } else {
+                    OperatorLabContent()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OperatorLabContent() {
+    var totalKeystrokes by remember { mutableStateOf("1250") }
+    var minutesInput by remember { mutableStateOf("5") }
+    var errorsInput by remember { mutableStateOf("4") }
+    var storageGbInput by remember { mutableStateOf("8") }
+
+    val keystrokes = totalKeystrokes.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val minutes = minutesInput.toDoubleOrNull()?.coerceAtLeast(0.1) ?: 1.0
+    val errors = errorsInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val grossWpm = (keystrokes / 5.0) / minutes
+    val netWpm = (grossWpm - (errors / minutes)).coerceAtLeast(0.0)
+    val accuracy = if (keystrokes > 0.0) {
+        (((keystrokes - errors * 5.0).coerceAtLeast(0.0)) / keystrokes) * 100.0
+    } else 100.0
+
+    val gbVal = storageGbInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val mbVal = gbVal * 1024.0
+    val kbVal = mbVal * 1024.0
+    val bytesVal = kbVal * 1024.0
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = tr("টাইপিং স্পিড (WPM) ও নির্ভুলতা ক্যালকুলেটর", "Typing Speed (WPM) & Accuracy Calculator"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = totalKeystrokes,
+                            onValueChange = { totalKeystrokes = it.filter { ch -> ch.isDigit() } },
+                            label = { Text(tr("মোট অক্ষর", "Chars")) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = minutesInput,
+                            onValueChange = { minutesInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text(tr("সময় (মি.)", "Minutes")) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = errorsInput,
+                            onValueChange = { errorsInput = it.filter { ch -> ch.isDigit() } },
+                            label = { Text(tr("ভুল শব্দ", "Errors")) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    ResultKeyValueRow("Gross WPM (Chars / 5 / Min)", String.format(Locale.US, "%.1f WPM", grossWpm))
+                    ResultKeyValueRow("Net WPM (After Errors)", String.format(Locale.US, "%.1f WPM", netWpm))
+                    ResultKeyValueRow(tr("নির্ভুলতা (Accuracy)", "Accuracy"), String.format(Locale.US, "%.1f%%", accuracy))
+                    ResultKeyValueRow(
+                        tr("সরকারি পরীক্ষার মানদণ্ড", "Govt Practical Target"),
+                        tr("বাংলা: ২০+ WPM • ইংরেজি: ২০-৩০+ WPM", "Bangla: 20+ WPM • English: 20-30+ WPM")
+                    )
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = tr("ডিজিটাল স্টোরেজ ইউনিট কনভার্টার (GB → MB → KB → Bytes)", "Digital Storage Unit Converter"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedTextField(
+                        value = storageGbInput,
+                        onValueChange = { storageGbInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text(tr("গিগাবাইট (GB)", "Gigabytes (GB)")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ResultKeyValueRow("Megabytes (MB = GB × 1024)", String.format(Locale.US, "%,.2f MB", mbVal))
+                    ResultKeyValueRow("Kilobytes (KB = MB × 1024)", String.format(Locale.US, "%,.0f KB", kbVal))
+                    ResultKeyValueRow("Bytes (KB × 1024)", String.format(Locale.US, "%,.0f Bytes", bytesVal))
+                }
             }
         }
     }
@@ -271,7 +433,6 @@ private fun CalculatorLabContent(
             }
         }
 
-        // Delay & Bandwidth-Delay Product Calculator
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -379,12 +540,15 @@ private fun ResultKeyValueRow(label: String, value: String) {
 
 @Composable
 private fun FormulaSheetContent(
+    track: StudyTrack,
     formulas: List<FormulaEntity>,
     formulaTopic: String,
     formulaQuery: String,
     onTopicChange: (String) -> Unit,
     onQueryChange: (String) -> Unit
 ) {
+    val trackTopics = remember(track) { NetTopic.topicsForTrack(track.key) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -396,7 +560,15 @@ private fun FormulaSheetContent(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = tr("ফর্মুলা সার্চ", "Search formulas")) },
-                placeholder = { Text(tr("ফর্মুলা বা CLI কমান্ড খুঁজুন...", "Search formulas or CLI commands...")) },
+                placeholder = {
+                    Text(
+                        if (track == StudyTrack.COMPUTER_OPERATOR) {
+                            tr("Excel ফর্মুলা, শর্টকাট বা Alt-কোড খুঁজুন...", "Search Excel formulas, shortcuts or Alt codes...")
+                        } else {
+                            tr("ফর্মুলা বা CLI কমান্ড খুঁজুন...", "Search formulas or CLI commands...")
+                        }
+                    )
+                },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -411,7 +583,7 @@ private fun FormulaSheetContent(
                     onClick = { onTopicChange("ALL") },
                     label = { Text(tr("সব ফর্মুলা", "All Formulas")) }
                 )
-                NetTopic.entries.forEach { topic ->
+                trackTopics.forEach { topic ->
                     FilterChip(
                         selected = formulaTopic == topic.key,
                         onClick = { onTopicChange(topic.key) },
