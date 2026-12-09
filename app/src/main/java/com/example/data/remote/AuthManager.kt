@@ -187,8 +187,10 @@ object AuthManager {
             try {
                 val cred = try {
                     credentialManager.getCredential(activity, primaryRequest).credential
-                } catch (noCred: NoCredentialException) {
-                    Log.w(TAG, "Primary GetSignInWithGoogleOption returned NoCredentialException; retrying with GetGoogleIdOption(filter=false)", noCred)
+                } catch (e: GetCredentialCancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Primary GetSignInWithGoogleOption failed (${e::class.java.simpleName}: ${e.message}); retrying with GetGoogleIdOption(filter=false)", e)
                     val fallbackOption = GetGoogleIdOption.Builder()
                         .setFilterByAuthorizedAccounts(false)
                         .setServerClientId(clientId)
