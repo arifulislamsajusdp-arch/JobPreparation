@@ -139,8 +139,8 @@ internal fun ExamSetupSection(
                             )
                             Text(
                                 text = tr(
-                                    "MCQ, লিখিত ও ভাইভা — আপনার ইচ্ছামতো ১ থেকে ১,০০,০০০+ প্রশ্ন দিয়ে তাৎক্ষণিক পরীক্ষা দিন",
-                                    "Enter any custom count for MCQ, Written & Viva (1 to 100,000+) — answers stay hidden during the test"
+                                    "MCQ, লিখিত ও ভাইভা — আপনার ইচ্ছামতো ১ থেকে ৬,০০,০০,০০,০০০+ প্রশ্ন দিয়ে তাৎক্ষণিক পরীক্ষা দিন",
+                                    "Enter any custom count for MCQ, Written & Viva (1 to 6,000,000,000+) — answers stay hidden during the test"
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -309,6 +309,13 @@ internal fun ExamSetupSection(
                         )
                         PresetCountChip(
                             label = tr("২ বিলিয়ন (2B+2B+2B)", "2 Billion Qs"),
+                            onClick = {
+                                mcqText = "2000000000"; writtenText = "2000000000"; vivaText = "2000000000"; minsText = "1440"
+                                onUpdateConfig(null, null, null, 2000000000, 2000000000, 2000000000, 1440)
+                            }
+                        )
+                        PresetCountChip(
+                            label = tr("৬ বিলিয়ন (2B+2B+2B)", "6 Billion Qs"),
                             onClick = {
                                 mcqText = "2000000000"; writtenText = "2000000000"; vivaText = "2000000000"; minsText = "1440"
                                 onUpdateConfig(null, null, null, 2000000000, 2000000000, 2000000000, 1440)

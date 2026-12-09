@@ -85,7 +85,7 @@ data class ExamUiState(
     val isSavingResult: Boolean = false
 ) {
     val configTotalCount: Int
-        get() = minOf(2_000_000_000L, (configMcqCount.toLong() + configWrittenCount.toLong() + configVivaCount.toLong()).coerceAtLeast(0L)).toInt()
+        get() = minOf(6_000_000_000L, (configMcqCount.toLong() + configWrittenCount.toLong() + configVivaCount.toLong()).coerceAtLeast(0L)).toInt()
 
     val configExamMode: ExamMode
         get() = when {

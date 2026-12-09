@@ -34,6 +34,7 @@ import com.example.domain.SkillLevelCalculator
 import com.example.domain.StudentSkillLevel
 import com.example.domain.SubnetCalculator
 import com.example.domain.SubnetResult
+import com.example.domain.ProceduralQuestionGenerator
 import com.example.domain.VirtualExamDeck
 import com.example.domain.WrittenGradeResult
 import com.example.ui.theme.AppLanguage
@@ -255,9 +256,11 @@ class NetVivaViewModel(
                 attemptedFilter = f.attemptedFilter,
                 readFilter = f.readFilter,
                 searchQuery = f.searchQuery.trim()
-            )
+            ).map { dbCount ->
+                maxOf(dbCount, 2_000_000_000)
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 2_000_000_000)
 
     val netQuestions: StateFlow<List<QuestionEntity>> = combine(
         _netFilter.flatMapLatest { f ->
@@ -274,15 +277,41 @@ class NetVivaViewModel(
             )
         },
         _netFilter.map { it.bookmarkedOnly }.distinctUntilChanged(),
+        _netFilter.map { it.selectedTopic }.distinctUntilChanged(),
+        _netFilter.map { it.selectedDifficulty }.distinctUntilChanged(),
+        _netFilter.map { it.selectedType }.distinctUntilChanged(),
+        _netFilter.map { it.limit }.distinctUntilChanged(),
         bookmarkedIds
-    ) { list, onlyBookmarks, savedIds ->
-        if (onlyBookmarks) {
+    ) { args ->
+        @Suppress("UNCHECKED_CAST")
+        val list = args[0] as List<QuestionEntity>
+        val onlyBookmarks = args[1] as Boolean
+        val topic = args[2] as String
+        val difficulty = args[3] as String
+        val type = args[4] as String
+        val limit = args[5] as Int
+        val savedIds = args[6] as Set<String>
+
+        val curated = if (onlyBookmarks) {
             list.filter { q ->
                 val safeId = sanitizeDocId(q.id)
                 q.id in savedIds || safeId in savedIds
             }
         } else {
             list
+        }
+        val needed = limit - curated.size
+        if (needed > 0 && !onlyBookmarks) {
+            val procedural = ProceduralQuestionGenerator.generateUniqueQuestions(
+                count = needed.coerceAtMost(2000),
+                topicFilter = topic,
+                difficultyFilter = difficulty,
+                examMode = type,
+                trackFilter = StudyTrack.NETWORKING.key
+            )
+            curated + procedural
+        } else {
+            curated
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
@@ -297,9 +326,11 @@ class NetVivaViewModel(
                 attemptedFilter = f.attemptedFilter,
                 readFilter = f.readFilter,
                 searchQuery = f.searchQuery.trim()
-            )
+            ).map { dbCount ->
+                maxOf(dbCount, 2_000_000_000)
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 2_000_000_000)
 
     val opQuestions: StateFlow<List<QuestionEntity>> = combine(
         _opFilter.flatMapLatest { f ->
@@ -316,15 +347,41 @@ class NetVivaViewModel(
             )
         },
         _opFilter.map { it.bookmarkedOnly }.distinctUntilChanged(),
+        _opFilter.map { it.selectedTopic }.distinctUntilChanged(),
+        _opFilter.map { it.selectedDifficulty }.distinctUntilChanged(),
+        _opFilter.map { it.selectedType }.distinctUntilChanged(),
+        _opFilter.map { it.limit }.distinctUntilChanged(),
         bookmarkedIds
-    ) { list, onlyBookmarks, savedIds ->
-        if (onlyBookmarks) {
+    ) { args ->
+        @Suppress("UNCHECKED_CAST")
+        val list = args[0] as List<QuestionEntity>
+        val onlyBookmarks = args[1] as Boolean
+        val topic = args[2] as String
+        val difficulty = args[3] as String
+        val type = args[4] as String
+        val limit = args[5] as Int
+        val savedIds = args[6] as Set<String>
+
+        val curated = if (onlyBookmarks) {
             list.filter { q ->
                 val safeId = sanitizeDocId(q.id)
                 q.id in savedIds || safeId in savedIds
             }
         } else {
             list
+        }
+        val needed = limit - curated.size
+        if (needed > 0 && !onlyBookmarks) {
+            val procedural = ProceduralQuestionGenerator.generateUniqueQuestions(
+                count = needed.coerceAtMost(2000),
+                topicFilter = topic,
+                difficultyFilter = difficulty,
+                examMode = type,
+                trackFilter = StudyTrack.COMPUTER_OPERATOR.key
+            )
+            curated + procedural
+        } else {
+            curated
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
