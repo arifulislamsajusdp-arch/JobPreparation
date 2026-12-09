@@ -235,7 +235,7 @@ internal fun ExamSetupSection(
                         OutlinedTextField(
                             value = mcqText,
                             onValueChange = { raw ->
-                                val clean = raw.filter { it.isDigit() }.take(6)
+                                val clean = raw.filter { it.isDigit() }.take(10)
                                 mcqText = clean
                                 onUpdateConfig(null, null, null, clean.toIntOrNull() ?: 0, null, null, null)
                             },
@@ -250,7 +250,7 @@ internal fun ExamSetupSection(
                         OutlinedTextField(
                             value = writtenText,
                             onValueChange = { raw ->
-                                val clean = raw.filter { it.isDigit() }.take(5)
+                                val clean = raw.filter { it.isDigit() }.take(10)
                                 writtenText = clean
                                 onUpdateConfig(null, null, null, null, clean.toIntOrNull() ?: 0, null, null)
                             },
@@ -265,7 +265,7 @@ internal fun ExamSetupSection(
                         OutlinedTextField(
                             value = vivaText,
                             onValueChange = { raw ->
-                                val clean = raw.filter { it.isDigit() }.take(5)
+                                val clean = raw.filter { it.isDigit() }.take(10)
                                 vivaText = clean
                                 onUpdateConfig(null, null, null, null, null, clean.toIntOrNull() ?: 0, null)
                             },
@@ -305,6 +305,13 @@ internal fun ExamSetupSection(
                             onClick = {
                                 mcqText = "50000"; writtenText = "10000"; vivaText = "20000"; minsText = "720"
                                 onUpdateConfig(null, null, null, 50000, 10000, 20000, 720)
+                            }
+                        )
+                        PresetCountChip(
+                            label = tr("২ বিলিয়ন (2B+2B+2B)", "2 Billion Qs"),
+                            onClick = {
+                                mcqText = "2000000000"; writtenText = "2000000000"; vivaText = "2000000000"; minsText = "1440"
+                                onUpdateConfig(null, null, null, 2000000000, 2000000000, 2000000000, 1440)
                             }
                         )
                         PresetCountChip(

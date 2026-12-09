@@ -826,9 +826,9 @@ class NetVivaViewModel(
                 configTrack = nextTrack,
                 configTopic = nextTopic,
                 configDifficulty = difficulty ?: state.configDifficulty,
-                configMcqCount = mcqCount?.coerceIn(0, 100_000) ?: state.configMcqCount,
-                configWrittenCount = writtenCount?.coerceIn(0, 50_000) ?: state.configWrittenCount,
-                configVivaCount = vivaCount?.coerceIn(0, 50_000) ?: state.configVivaCount,
+                configMcqCount = mcqCount?.coerceIn(0, 2_000_000_000) ?: state.configMcqCount,
+                configWrittenCount = writtenCount?.coerceIn(0, 2_000_000_000) ?: state.configWrittenCount,
+                configVivaCount = vivaCount?.coerceIn(0, 2_000_000_000) ?: state.configVivaCount,
                 configDurationMinutes = durationMinutes?.coerceIn(1, 1440) ?: state.configDurationMinutes,
                 errorMessageBn = null
             )
