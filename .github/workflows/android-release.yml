@@ -81,24 +81,7 @@ jobs:
 
       # 1.6 Fast OTA Question Bank JSON Schema Validation
       - name: Validate Question Bank OTA JSON
-        run: |
-          if [ -f docs/questions_sync_template.json ]; then
-            python3 - <<'PY'
-          import json
-          with open("docs/questions_sync_template.json", "r", encoding="utf-8") as f:
-              data = json.load(f)
-          assert isinstance(data.get("version"), int) and data["version"] >= 1, "version must be integer >= 1"
-          questions = data.get("questions", [])
-          formulas = data.get("formulas", [])
-          assert isinstance(questions, list), "questions must be a list"
-          assert isinstance(formulas, list), "formulas must be a list"
-          for q in questions:
-              assert q.get("id") and q.get("questionBn") and q.get("answerBn"), f"Invalid question entry: {q}"
-          for fm in formulas:
-              assert fm.get("id") and fm.get("titleBn") and fm.get("formulaEn"), f"Invalid formula entry: {fm}"
-          print(f"Validated docs/questions_sync_template.json (v{data['version']}): {len(questions)} questions, {len(formulas)} formulas.")
-          PY
-          fi
+        run: python3 .github/scripts/validate_ota.py
 
       # 2. Java (JDK 21 matches AGP 9.1.1 / Gradle 9.3.1 / compileSdk 36)
       - name: Setup JDK 21
@@ -213,33 +196,7 @@ jobs:
           echo "Active signing SHA-1: ${SHA1_COLON} (${SHA1_PLAIN})"
 
           if [ -f app/google-services.json ]; then
-            python3 - <<'PY'
-import json
-path = "app/google-services.json"
-with open(path, "r", encoding="utf-8") as f:
-    data = json.load(f)
-sha = "$SHA1_PLAIN"
-updated = False
-for client in data.get("client", []):
-    oauths = client.setdefault("oauth_client", [])
-    found = any(o.get("android_info", {}).get("certificate_hash", "").lower() == sha for o in oauths)
-    if not found:
-        oauths.append({
-            "client_id": "110010125448-auto-generated.apps.googleusercontent.com",
-            "client_type": 1,
-            "android_info": {
-                "package_name": client.get("client_info", {}).get("android_client_info", {}).get("package_name", "com.aistudio.netviva.qrxkmp"),
-                "certificate_hash": sha
-            }
-        })
-        updated = True
-if updated:
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    print("Injected active signing SHA-1 into app/google-services.json.")
-else:
-    print("Signing SHA-1 already present in app/google-services.json.")
-PY
+            python3 .github/scripts/inject_sha1.py "$SHA1_PLAIN"
           fi
 
       # 5. Build Universal APK (Consistent debugConfig signature across every update)
@@ -274,16 +231,8 @@ PY
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
 
-          cat <<EOF > output/release-metadata.json
-          {
-            "applicationId": "${APP_ID}",
-            "versionName": "${VERSION_NAME}",
-            "versionCode": ${VERSION_CODE},
-            "apkAssetName": "${PRIMARY_APK}",
-            "sha256": "${APK_SHA256}",
-            "fileSizeBytes": ${APK_SIZE}
-          }
-          EOF
+          printf '{\n  "applicationId": "%s",\n  "versionName": "%s",\n  "versionCode": %s,\n  "apkAssetName": "%s",\n  "sha256": "%s",\n  "fileSizeBytes": %s\n}\n' \
+            "$APP_ID" "$VERSION_NAME" "$VERSION_CODE" "$PRIMARY_APK" "$APK_SHA256" "$APK_SIZE" > output/release-metadata.json
 
           {
             echo "NetViva Pro v${VERSION_NAME} (Build ${VERSION_CODE})"
@@ -347,24 +296,7 @@ PY
           SA_FILE="${RUNNER_TEMP}/firebase-sa.json"
           rm -f "$SA_FILE"
 
-          GS_META=$(python3 - <<'PYEOF'
-          import json, os
-          app_id = "1:110010125448:android:3ae5834c07cbf87087233d"
-          gs_proj = ""
-          try:
-              with open("app/google-services.json", "r", encoding="utf-8") as f:
-                  gs = json.load(f)
-              gs_proj = gs.get("project_info", {}).get("project_id", "")
-              clients = gs.get("client", [])
-              if clients:
-                  cid = clients[0].get("client_info", {}).get("mobilesdk_app_id", "")
-                  if cid:
-                      app_id = cid
-          except Exception:
-              pass
-          print(f"{app_id}|{gs_proj}")
-          PYEOF
-          )
+          GS_META=$(python3 .github/scripts/extract_gs_meta.py)
           GS_APP_ID=$(printf '%s' "$GS_META" | cut -d'|' -f1)
           GS_PROJ=$(printf '%s' "$GS_META" | cut -d'|' -f2)
           APP_ID="${SECRET_APP_ID:-$GS_APP_ID}"
@@ -402,27 +334,7 @@ PY
 
           if [ -n "$APP_ID" ] && [ -n "$RAW_SA" ]; then
             export RAW_SA GS_PROJ
-            SA_STATUS=$(python3 - <<'PY' "$SA_FILE"
-          import base64, json, os, sys
-          raw = os.environ.get("RAW_SA", "").strip()
-          out_path = sys.argv[1]
-          parsed = None
-          try:
-              parsed = json.loads(raw)
-          except Exception:
-              try:
-                  decoded = base64.b64decode("".join(raw.splitlines())).decode("utf-8")
-                  parsed = json.loads(decoded)
-              except Exception:
-                  parsed = None
-          if not isinstance(parsed, dict) or not parsed.get("private_key") or not parsed.get("client_email"):
-              print("invalid|")
-              sys.exit(0)
-          with open(out_path, "w", encoding="utf-8") as f:
-              json.dump(parsed, f)
-          print(f"ok|{parsed.get('project_id', '')}")
-          PY
-          )
+            SA_STATUS=$(python3 .github/scripts/validate_sa.py "$SA_FILE")
             SA_VALID=$(printf '%s' "$SA_STATUS" | cut -d'|' -f1)
             SA_PROJ=$(printf '%s' "$SA_STATUS" | cut -d'|' -f2)
 
