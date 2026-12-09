@@ -91,7 +91,6 @@ fun AuthScreen(
     onRequestApkUpdate: (ValidatedReleaseUpdate) -> Unit = {},
     onInstallVerifiedApk: (File) -> Unit = {},
     onOpenUnknownSourcesSettings: () -> Unit = {},
-    onContinueOffline: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -232,26 +231,9 @@ fun AuthScreen(
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Button(
-                                    onClick = {
-                                        onContinueOffline()
-                                    },
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                    ),
-                                    modifier = Modifier.testTag("auth_error_bypass_button")
-                                ) {
-                                    Text(
-                                        text = tr("লগইন বা অফলাইন চালিয়ে যান", "Login / Bypass Update"),
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Button(
                                     onClick = {
                                         displayedError?.let { msg ->
@@ -277,7 +259,6 @@ fun AuthScreen(
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Button(
                                     onClick = { errorMessage = null },
                                     shape = RoundedCornerShape(8.dp),
@@ -458,22 +439,21 @@ fun AuthScreen(
                             }
                         }
                     } else {
-                        Button(
-                            onClick = onContinueOffline,
+                        Surface(
                             shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldSuccess,
-                                contentColor = Color.White
-                            ),
+                            color = MaterialTheme.colorScheme.errorContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("auth_continue_offline_button")
+                                .testTag("auth_firebase_missing_banner")
                         ) {
                             Text(
-                                text = tr("অফলাইন স্টাডি মোড", "Offline Study Mode"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                text = tr(
+                                    "গুগল (Gmail) সাইন-ইন কনফিগার করা নেই। অ্যাপ ব্যবহারের জন্য বৈধ google-services.json প্রয়োজন।",
+                                    "Google (Gmail) Sign-In is not configured. A valid google-services.json is required to access the app."
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(16.dp)
                             )
                         }
                     }

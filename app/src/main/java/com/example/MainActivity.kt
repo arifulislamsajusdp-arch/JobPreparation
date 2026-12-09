@@ -222,7 +222,6 @@ fun NetVivaRootApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var autoLaunchedInstallerPath by remember { mutableStateOf<String?>(null) }
-    var offlineStudyMode by remember { mutableStateOf(false) }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -324,7 +323,7 @@ fun NetVivaRootApp() {
                         CircularProgressIndicator(color = BrightCyan)
                     }
                 }
-                latestAvailableRelease != null || ((!activeSession.isLoggedIn || firebaseAuth == null) && !offlineStudyMode) -> {
+                latestAvailableRelease != null || !activeSession.isLoggedIn || firebaseAuth == null -> {
                     AuthScreen(
                         themePrefs = themePrefs,
                         validatedRelease = latestAvailableRelease,
@@ -342,29 +341,17 @@ fun NetVivaRootApp() {
                         onOpenUnknownSourcesSettings = {
                             unknownSourcesLauncher.launch(ApkInstaller.buildUnknownAppSourcesIntent(context))
                         },
-                        onContinueOffline = { offlineStudyMode = true },
                         onAuthSuccess = { /* AuthStateListener & saved session update reactively */ }
                     )
                 }
                 else -> {
-                    val effectiveSession = if (activeSession.isLoggedIn && firebaseAuth != null) {
-                        activeSession
-                    } else {
-                        PersistedAuthSession(
-                            isLoggedIn = true,
-                            uid = "offline_local_user",
-                            displayName = tr("NetViva শিক্ষার্থী", "NetViva Learner"),
-                            email = "Offline Study Mode"
-                        )
-                    }
-                    key(effectiveSession.uid) {
+                    key(activeSession.uid) {
                         NetVivaMainShell(
-                            activeSession = effectiveSession,
+                            activeSession = activeSession,
                             firebaseAuth = firebaseAuth,
                             firebaseUser = currentUser,
                             themePrefs = themePrefs,
-                            networkMonitor = networkMonitor,
-                            onExitOfflineMode = { offlineStudyMode = false }
+                            networkMonitor = networkMonitor
                         )
                     }
                 }
@@ -381,8 +368,7 @@ private fun NetVivaMainShell(
     firebaseAuth: FirebaseAuth?,
     firebaseUser: FirebaseUser?,
     themePrefs: ThemePreferences,
-    networkMonitor: NetworkMonitor,
-    onExitOfflineMode: () -> Unit
+    networkMonitor: NetworkMonitor
 ) {
     val currentUserId = activeSession.uid
     val viewModel: NetVivaViewModel = viewModel(
@@ -517,7 +503,6 @@ private fun NetVivaMainShell(
                     },
                     onToggleLanguage = viewModel::toggleAppLanguage,
                     onSignOut = {
-                        onExitOfflineMode()
                         if (firebaseAuth != null) {
                             scope.launch {
                                 themePrefs.clearAuthSession()

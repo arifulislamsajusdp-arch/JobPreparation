@@ -7,10 +7,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -117,7 +119,13 @@ object AuthManager {
         return null
     }
 
-    fun getAppSigningSha1(context: Context): String {
+    fun getAppSigningSha1(context: Context): String =
+        getAppSigningDigest(context, "SHA-1")
+
+    fun getAppSigningSha256(context: Context): String =
+        getAppSigningDigest(context, "SHA-256")
+
+    private fun getAppSigningDigest(context: Context, algorithm: String): String {
         return runCatching {
             val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 context.packageManager.getPackageInfo(
@@ -138,7 +146,7 @@ object AuthManager {
                 packageInfo.signatures
             }
             val cert = signatures?.firstOrNull()?.toByteArray() ?: return "Unknown"
-            val md = java.security.MessageDigest.getInstance("SHA-1")
+            val md = java.security.MessageDigest.getInstance(algorithm)
             val digest = md.digest(cert)
             digest.joinToString(":") { "%02X".format(it) }
         }.getOrDefault("Unavailable")
@@ -171,38 +179,46 @@ object AuthManager {
         }
 
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-        val request = GetCredentialRequest.Builder()
+        val primaryRequest = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
             .build()
 
         scope.launch {
             try {
-                val cred = credentialManager.getCredential(activity, request).credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    if (token.isBlank()) {
-                        onAuthError("Google ID Token খালি এসেছে।")
-                        return@launch
-                    }
-                    val authResult = firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                    if (authResult.user != null) {
-                        onAuthSuccess()
-                    } else {
-                        onAuthError("Firebase ব্যবহারকারী তৈরি করতে ব্যর্থ হয়েছে।")
-                    }
-                } else {
-                    onAuthError("অপ্রত্যাশিত ক্রেডেনশিয়াল টাইপ: ${cred::class.java.simpleName} (${cred.type})")
+                val cred = try {
+                    credentialManager.getCredential(activity, primaryRequest).credential
+                } catch (noCred: NoCredentialException) {
+                    Log.w(TAG, "Primary GetSignInWithGoogleOption returned NoCredentialException; retrying with GetGoogleIdOption(filter=false)", noCred)
+                    val fallbackOption = GetGoogleIdOption.Builder()
+                        .setFilterByAuthorizedAccounts(false)
+                        .setServerClientId(clientId)
+                        .setAutoSelectEnabled(false)
+                        .build()
+                    val fallbackRequest = GetCredentialRequest.Builder()
+                        .addCredentialOption(fallbackOption)
+                        .build()
+                    credentialManager.getCredential(activity, fallbackRequest).credential
                 }
+                completeFirebaseSignIn(
+                    firebaseAuth = firebaseAuth,
+                    cred = cred,
+                    onAuthSuccess = onAuthSuccess,
+                    onAuthError = onAuthError
+                )
             } catch (e: GetCredentialCancellationException) {
                 Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
+                onAuthCancelled()
+            } catch (e: NoCredentialException) {
+                Log.w(TAG, "Google Sign-In NoCredentialException after fallback: ${e.message}", e)
                 val sha1 = getAppSigningSha1(context)
-                val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
+                val sha256 = getAppSigningSha256(context)
                 onAuthError(
-                    "গুগল সাইন-ইন বাতিল হয়েছে বা সার্ভার প্রত্যাখ্যান করেছে ($detail)।\n\n" +
-                    "নিশ্চিত করুন:\n" +
-                    "১) Firebase Console -> Authentication -> Sign-in method এ 'Google' চালু আছে।\n" +
-                    "২) এই ইনস্টল করা APK এর SHA-1: $sha1\n" +
-                    "Firebase Console-এ এই SHA-1 সার্টিফিকেটটি যুক্ত করা থাকতে হবে।"
+                    "সাইন-ইন ত্রুটি: ডিভাইসে বা এই APK-তে Google অ্যাকাউন্ট ক্রেডেনশিয়াল পাওয়া যায়নি (No credentials available)।\n\n" +
+                        "সমাধানের ধাপ:\n" +
+                        "১) ফোনের Settings -> Accounts / Google-এ কমপক্ষে একটি Google অ্যাকাউন্ট লগইন করা আছে কি না এবং Google Play Services আপডেট আছে কি না দেখুন।\n" +
+                        "২) এই ইনস্টল করা APK-এর SHA-1 ও SHA-256 Firebase Console -> Project Settings -> Android App (${context.packageName})-এ Add Fingerprint দিয়ে যুক্ত করুন:\n" +
+                        "SHA-1: $sha1\n" +
+                        "SHA-256: $sha256"
                 )
             } catch (e: com.google.firebase.auth.FirebaseAuthException) {
                 Log.e(TAG, "FirebaseAuthException: ${e.errorCode}", e)
@@ -214,6 +230,29 @@ object AuthManager {
                 val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
                 onAuthError("সাইন-ইন ত্রুটি: $detail\n(SHA-1: $sha1)")
             }
+        }
+    }
+
+    private suspend fun completeFirebaseSignIn(
+        firebaseAuth: FirebaseAuth,
+        cred: Credential,
+        onAuthSuccess: () -> Unit,
+        onAuthError: (String) -> Unit
+    ) {
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            if (token.isBlank()) {
+                onAuthError("Google ID Token খালি এসেছে।")
+                return
+            }
+            val authResult = firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            if (authResult.user != null) {
+                onAuthSuccess()
+            } else {
+                onAuthError("Firebase ব্যবহারকারী তৈরি করতে ব্যর্থ হয়েছে।")
+            }
+        } else {
+            onAuthError("অপ্রত্যাশিত ক্রেডেনশিয়াল টাইপ: ${cred::class.java.simpleName} (${cred.type})")
         }
     }
 
