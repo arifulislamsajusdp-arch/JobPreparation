@@ -213,33 +213,33 @@ jobs:
           echo "Active signing SHA-1: ${SHA1_COLON} (${SHA1_PLAIN})"
 
           if [ -f app/google-services.json ]; then
-            python3 - <<PY
-            import json
-            path = "app/google-services.json"
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            sha = "$SHA1_PLAIN"
-            updated = False
-            for client in data.get("client", []):
-                oauths = client.setdefault("oauth_client", [])
-                found = any(o.get("android_info", {}).get("certificate_hash", "").lower() == sha for o in oauths)
-                if not found:
-                    oauths.append({
-                        "client_id": "110010125448-auto-generated.apps.googleusercontent.com",
-                        "client_type": 1,
-                        "android_info": {
-                            "package_name": client.get("client_info", {}).get("android_client_info", {}).get("package_name", "com.aistudio.netviva.qrxkmp"),
-                            "certificate_hash": sha
-                        }
-                    })
-                    updated = True
-            if updated:
-                with open(path, "w", encoding="utf-8") as f:
-                    json.dump(data, f, indent=2)
-                print("Injected active signing SHA-1 into app/google-services.json.")
-            else:
-                print("Signing SHA-1 already present in app/google-services.json.")
-            PY
+            python3 - <<'PY'
+import json
+path = "app/google-services.json"
+with open(path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+sha = "$SHA1_PLAIN"
+updated = False
+for client in data.get("client", []):
+    oauths = client.setdefault("oauth_client", [])
+    found = any(o.get("android_info", {}).get("certificate_hash", "").lower() == sha for o in oauths)
+    if not found:
+        oauths.append({
+            "client_id": "110010125448-auto-generated.apps.googleusercontent.com",
+            "client_type": 1,
+            "android_info": {
+                "package_name": client.get("client_info", {}).get("android_client_info", {}).get("package_name", "com.aistudio.netviva.qrxkmp"),
+                "certificate_hash": sha
+            }
+        })
+        updated = True
+if updated:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    print("Injected active signing SHA-1 into app/google-services.json.")
+else:
+    print("Signing SHA-1 already present in app/google-services.json.")
+PY
           fi
 
       # 5. Build Universal APK (Consistent debugConfig signature across every update)
