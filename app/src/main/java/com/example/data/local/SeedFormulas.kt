@@ -118,6 +118,87 @@ object SeedFormulas {
             exampleEn = "tcpdump -i eth0 port 443 | show running-config | show vlan brief",
             explanationBn = "ভাইভা এবং প্র্যাকটিক্যাল ল্যাব টেস্টে নেটওয়ার্ক সংযোগ, পোর্ট ও রাউটিং যাচাইয়ের জন্য সবচেয়ে ব্যবহৃত কমান্ড।",
             version = 1
+        ),
+        FormulaEntity(
+            id = "f_port_01",
+            topic = NetTopic.PROTOCOLS.key,
+            titleBn = "সকল প্রধান Well-Known ও Core Protocol পোর্ট তালিকা",
+            formulaEn = "FTP:20/21 | SSH/SFTP:22 | Telnet:23 | SMTP:25/465/587 | TACACS+:49 | DNS:53 | DHCP:67/68 | TFTP:69 | HTTP:80 | Kerberos:88/464 | POP3:110/995 | NTP:123 | RPC:135 | NetBIOS:137-139 | IMAP:143/993 | SNMP:161/162 | BGP:179 | LDAP:389/636 | HTTPS:443 | SMB:445",
+            exampleEn = "IKE:500/4500 | Syslog:514/6514 | RIP:520 | IPP:631 | FTPS:989/990 | OpenVPN:1194 | RADIUS:1812/1813 | RDP:3389 | SIP:5060/5061 | WinRM:5985/5986 | WireGuard:51820",
+            explanationBn = "ইন্টারভিউ ও ফায়ারওয়াল রুল লেখায় কোন প্রোটোকল কোন TCP/UDP পোর্টে চলে তা এক নজরে মনে রাখার পূর্ণাঙ্গ তালিকা।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_port_02",
+            topic = NetTopic.PROTOCOLS.key,
+            titleBn = "একাধিক পোর্ট ব্যবহারকারী প্রোটোকল — কখন ও কেন?",
+            formulaEn = "FTP:21(Ctrl)/20(Data) | SMTP:25(Relay)/587(STARTTLS)/465(SMTPS) | DHCP:67(Srv)/68(Cli) | SNMP:161(Poll)/162(Trap) | POP3:110/995 | IMAP:143/993 | LDAP:389/636",
+            exampleEn = "SMB:137-139(NetBIOS)/445(Direct) | IKE:500/4500(NAT-T) | Syslog:514(UDP)/6514(TLS) | RADIUS:1812(Auth)/1813(Acct) | MS-SQL:1433(DB)/1434(Browser) | SIP:5060(Plain)/5061(TLS)+RTP",
+            explanationBn = "Control vs Data আলাদা রাখতে, Plaintext vs TLS এনক্রিপ্ট আলাদা করতে, Client vs Server/Poll vs Trap দিক আলাদা করতে বা NAT-T সাপোর্টে একাধিক পোর্ট হয়।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_port_03",
+            topic = NetTopic.TCP_IP.key,
+            titleBn = "TCP বনাম UDP পোর্ট রেঞ্জ ও IP Protocol নম্বর",
+            formulaEn = "Ports (16-bit 0-65535): Well-Known (0-1023) | Registered (1024-49151) | Dynamic/Ephemeral (49152-65535)",
+            exampleEn = "IP Protocol Numbers (Not Ports): ICMP=1 | IGMP=2 | TCP=6 | UDP=17 | GRE=47 | ESP=50 | AH=51 | EIGRP=88 | OSPF=89",
+            explanationBn = "OSPF, EIGRP, ICMP, GRE, ESP, AH কোনো TCP/UDP পোর্ট ব্যবহার করে না—সরাসরি IP Header-এর Protocol ফিল্ড ব্যবহার করে।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_port_04",
+            topic = NetTopic.PROTOCOLS.key,
+            titleBn = "ডেটাবেস, রিমোট অ্যাক্সেস ও স্টোরেজ পোর্ট রেফারেন্স",
+            formulaEn = "MySQL:3306 | PostgreSQL:5432 | MS SQL:1433/1434 | Oracle:1521 | Redis:6379 | MongoDB:27017 | MQTT:1883/8883",
+            exampleEn = "RDP:3389(TCP/UDP) | VNC:5900+ | WinRM:5985/5986 | NFS:2049 | iSCSI:3260 | RTSP:554 | WHOIS:43",
+            explanationBn = "অ্যাপ্লিকেশন ও ডেটাবেস সার্ভার ফায়ারওয়াল কনফিগারেশনের জন্য সর্বাধিক ব্যবহৃত Registered পোর্টসমূহ।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_ip_01",
+            topic = NetTopic.SUBNETTING.key,
+            titleBn = "IPv4 ক্লাস (A-E) ও বিশেষ সংরক্ষিত IP রেঞ্জ",
+            formulaEn = "A:1-126(/8) | B:128-191(/16) | C:192-223(/24) | D:224-239(Multicast) | E:240-255(Exp)",
+            exampleEn = "Private: 10/8, 172.16/12, 192.168/16 | Loopback: 127/8 | APIPA: 169.254/16 | CGNAT: 100.64/10 | Default: 0.0.0.0",
+            explanationBn = "যেকোনো IP দেখামাত্রই ক্লাস, প্রাইভেট/পাবলিক, Loopback, APIPA ও CGNAT চেনার সম্পূর্ণ রেফারেন্স।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_phy_01",
+            topic = NetTopic.PHYSICAL.key,
+            titleBn = "T568B কালার কোড, কেবল গতি ও ফাইবার কানেক্টর",
+            formulaEn = "T568B: WO, O, WG, Bl, WBl, G, WBr, Br | FastEth: Pins 1,2,3,6 | Gigabit: All 8 pins | Console: 9600 8N1",
+            exampleEn = "Cat5e:1G/100m | Cat6:10G/55m | Cat6a:10G/100m | Connectors: LC(SFP), SC, ST, MPO | SFP(1G), SFP+(10G), QSFP28(100G)",
+            explanationBn = "ক্রিম্পিং, পিনআউট, কেবল স্ট্যান্ডার্ড ও ফাইবার ট্রান্সসিভার মনে রাখার সারসংক্ষেপ।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_pr_01",
+            topic = NetTopic.PROTOCOLS.key,
+            titleBn = "DNS রেকর্ড টাইপ ও HTTP Status Code গাইড",
+            formulaEn = "DNS: A(IPv4), AAAA(IPv6), CNAME(Alias), MX(Mail), PTR(Reverse), TXT(SPF/DKIM/DMARC), NS, SOA, SRV",
+            exampleEn = "HTTP: 200 OK | 301/302 Redirect | 401 Unauth | 403 Forbidden | 404 Not Found | 500 Server | 502 Bad GW | 504 Timeout",
+            explanationBn = "ওয়েব, ই-মেইল ও API ট্রাবলশুটিংয়ে প্রতিটি DNS রেকর্ড ও HTTP কোডের অর্থ।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_sec_01",
+            topic = NetTopic.SECURITY.key,
+            titleBn = "Layer 2 ও এন্টারপ্রাইজ নিরাপত্তা প্রতিরক্ষা তালিকা",
+            formulaEn = "MAC Flood->Port Security | Rogue DHCP->DHCP Snooping | ARP Spoof->DAI | VLAN Hop->No DTP + Native VLAN",
+            exampleEn = "CIA Triad | AES(Sym) vs RSA/ECC(Asym) vs SHA-256(Hash) | 802.1X+RADIUS | DMZ | Zero Trust | Full vs Split VPN",
+            explanationBn = "অ্যাটাক ধরন অনুযায়ী কোন ডিফেন্স মেকানিজম ও এনক্রিপশন ব্যবহার করতে হয়।",
+            version = 2
+        ),
+        FormulaEntity(
+            id = "f_cli_06",
+            topic = NetTopic.CLI_TOOLS.key,
+            titleBn = "Windows, Linux ও Cisco পূর্ণাঙ্গ ট্রাবলশুটিং কমান্ড",
+            formulaEn = "Win: ipconfig /all|/flushdns|/release|/renew, pathping, netstat -ano | Cisco: enable, conf t, wr, show mac address-table",
+            exampleEn = "Linux: ip a, ip r, ss -tulnp, nc -zv, curl -Iv, dig +trace, mtr, tcpdump -i any -nn, iperf3 -c",
+            explanationBn = "সব অপারেটিং সিস্টেমে প্র্যাকটিক্যাল নেটওয়ার্ক ও পোর্ট ডিবাগিং কমান্ডের সমন্বিত তালিকা।",
+            version = 2
         )
     )
 }

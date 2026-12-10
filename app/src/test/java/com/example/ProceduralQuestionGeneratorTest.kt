@@ -197,5 +197,86 @@ class ProceduralQuestionGeneratorTest {
             QuestionType.VIVA.key
         ))
     }
+
+    @Test
+    fun protocolPortsSeedAndGeneratorCoverTelnetTcpUdpAndMultiPortProtocols() {
+        val seedItems = com.example.data.local.SeedProtocolPortsQuestions.items
+        assertTrue(seedItems.size >= 20)
+        val combinedText = seedItems.joinToString("\n") {
+            "${it.questionBn} ${it.answerBn} ${it.englishFormulaOrCli} ${it.keywordsEnOrBn}"
+        }.lowercase()
+
+        listOf(
+            "telnet", "23", "ssh", "22", "ftp", "20", "21",
+            "smtp", "25", "465", "587", "dns", "53", "dhcp", "67", "68",
+            "snmp", "161", "162", "pop3", "110", "995", "imap", "143", "993",
+            "ldap", "389", "636", "kerberos", "88", "464", "smb", "445",
+            "radius", "1812", "1813", "tacacs+", "49", "ike", "500", "4500",
+            "rdp", "3389", "syslog", "514", "6514", "sip", "5060", "5061",
+            "tcp", "udp"
+        ).forEach { token ->
+            assertTrue("Missing expected protocol/port token '$token' in SeedProtocolPortsQuestions", combinedText.contains(token))
+        }
+
+        seedItems.forEach { q ->
+            val opts = q.optionsList()
+            assertTrue("Expected >= 2 options for ${q.id}", opts.size >= 2)
+            assertTrue("Invalid correctOptionIndex for ${q.id}", q.correctOptionIndex in opts.indices)
+            assertTrue("Blank answer for ${q.id}", q.answerBn.isNotBlank())
+        }
+
+        val generatedProtocolText = (0L until 250L).joinToString("\n") { idx ->
+            val q = ProceduralQuestionGenerator.generateIndexedQuestion(
+                id = "test_proto_$idx",
+                trackFilter = "NETWORKING",
+                topicFilter = NetTopic.PROTOCOLS.key,
+                difficultyFilter = "ALL",
+                forcedTypeKey = "ALL",
+                seed = 777L,
+                index = idx
+            )
+            "${q.questionBn} ${q.answerBn} ${q.englishFormulaOrCli}"
+        }.lowercase()
+        assertTrue(generatedProtocolText.contains("telnet"))
+        assertTrue(generatedProtocolText.contains("23"))
+        assertTrue(generatedProtocolText.contains("161"))
+        assertTrue(generatedProtocolText.contains("587"))
+    }
+
+    @Test
+    fun granularNetworkingSeedAndGeneratorCoverTinyToAdvancedTopics() {
+        val granularSeeds = com.example.data.local.SeedNetworkingGranularQuestions.items
+        assertTrue(granularSeeds.size >= 22)
+
+        val networkingTopics = NetTopic.topicsForTrack("NETWORKING")
+        assertEquals(10, networkingTopics.size)
+
+        networkingTopics.forEach { topic ->
+            val hasSeed = granularSeeds.any { it.topic == topic.key }
+            assertTrue("Expected granular curated questions for topic ${topic.key}", hasSeed)
+        }
+
+        granularSeeds.forEach { q ->
+            val opts = q.optionsList()
+            assertTrue("Expected >= 2 options for ${q.id}", opts.size >= 2)
+            assertTrue("Invalid correctOptionIndex for ${q.id}", q.correctOptionIndex in opts.indices)
+            assertTrue("Blank answer for ${q.id}", q.answerBn.isNotBlank())
+        }
+
+        val combinedGranular = granularSeeds.joinToString("\n") {
+            "${it.questionBn} ${it.answerBn} ${it.englishFormulaOrCli} ${it.keywordsEnOrBn}"
+        }.lowercase()
+        listOf(
+            "mac", "oui", "rj45", "t568b", "cat6a", "sfp+", "full-duplex", "csma/ca",
+            "ethernet", "jumbo", "fcs", "anycast", "12.5 mb/s", "ttl", "fe80", "ndp",
+            "time_wait", "icmp", "apipa", "cgnat", "supernetting", "longest prefix match",
+            "split horizon", "router id", "route reflector", "hsrp", "cam", "native vlan",
+            "bpdu guard", "garp", "ip helper-address", "ptr", "401", "502", "cia", "sha-256",
+            "dai", "dhcp snooping", "zero trust", "capwap", "vxlan", "flushdns", "startup-config",
+            "jitter", "wireshark", "iperf3"
+        ).forEach { keyword ->
+            assertTrue("Missing granular networking concept '$keyword'", combinedGranular.contains(keyword))
+        }
+    }
 }
 

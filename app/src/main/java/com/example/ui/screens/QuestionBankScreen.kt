@@ -221,8 +221,8 @@ fun QuestionBankScreen(
                                 )
                             } else {
                                 tr(
-                                    "প্রশ্ন, IP, OSPF, সাবনেট বা CLI কমান্ড খুঁজুন...",
-                                    "Search questions, IP, OSPF, subnet or CLI..."
+                                    "প্রোটোকল, পোর্ট নম্বর (Telnet, FTP, TCP/UDP), OSPF বা CLI খুঁজুন...",
+                                    "Search protocols, ports (Telnet, FTP, TCP/UDP), OSPF or CLI..."
                                 )
                             }
                         )

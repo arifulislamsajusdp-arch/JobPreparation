@@ -13,8 +13,10 @@ import com.example.data.local.QuestionEntity
 import com.example.data.local.QuestionType
 import com.example.data.local.ReadQuestionEntity
 import com.example.data.local.SeedFormulas
+import com.example.data.local.SeedNetworkingGranularQuestions
 import com.example.data.local.SeedOperatorFormulas
 import com.example.data.local.SeedOperatorQuestions
+import com.example.data.local.SeedProtocolPortsQuestions
 import com.example.data.local.SeedQuestionsPart1
 import com.example.data.local.SeedQuestionsPart2
 import com.example.data.local.SeedQuestionsPart3
@@ -56,6 +58,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -247,28 +250,7 @@ class NetVivaViewModel(
     val opTopicCounts: StateFlow<List<TopicCountRow>> = dao.observeTopicCounts(StudyTrack.COMPUTER_OPERATOR.key)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-    val netFilteredCount: StateFlow<Int> = _netFilter
-        .flatMapLatest { f ->
-            dao.observeFilteredCount(
-                userId = currentUserId,
-                track = StudyTrack.NETWORKING.key,
-                topic = f.selectedTopic,
-                type = f.selectedType,
-                difficulty = f.selectedDifficulty,
-                attemptedFilter = f.attemptedFilter,
-                readFilter = f.readFilter,
-                searchQuery = f.searchQuery.trim()
-            ).map { dbCount ->
-                if (f.bookmarkedOnly || f.attemptedFilter == "ATTEMPTED" || f.readFilter == "READ") {
-                    dbCount
-                } else {
-                    maxOf(dbCount, OFFLINE_POOL_PER_TRACK)
-                }
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), OFFLINE_POOL_PER_TRACK)
-
-    val netQuestions: StateFlow<List<QuestionEntity>> = combine(
+    private val netBrowsePage: StateFlow<Pair<List<QuestionEntity>, Int>> = combine(
         _netFilter.flatMapLatest { f ->
             dao.observeFilteredQuestions(
                 userId = currentUserId,
@@ -278,8 +260,8 @@ class NetVivaViewModel(
                 difficulty = f.selectedDifficulty,
                 attemptedFilter = f.attemptedFilter,
                 readFilter = f.readFilter,
-                searchQuery = f.searchQuery.trim(),
-                limit = 250
+                searchQuery = "",
+                limit = 500
             )
         },
         _netFilter,
@@ -287,7 +269,7 @@ class NetVivaViewModel(
         attemptedIds,
         readIds
     ) { curatedList, filter, savedIds, attemptedSet, readSet ->
-        buildOfflineTrackQuestions(
+        buildOfflineTrackPage(
             trackKey = StudyTrack.NETWORKING.key,
             curatedList = curatedList,
             filter = filter,
@@ -295,30 +277,23 @@ class NetVivaViewModel(
             attemptedSet = attemptedSet,
             readSet = readSet
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            emptyList<QuestionEntity>() to OFFLINE_POOL_PER_TRACK
+        )
 
-    val opFilteredCount: StateFlow<Int> = _opFilter
-        .flatMapLatest { f ->
-            dao.observeFilteredCount(
-                userId = currentUserId,
-                track = StudyTrack.COMPUTER_OPERATOR.key,
-                topic = f.selectedTopic,
-                type = f.selectedType,
-                difficulty = f.selectedDifficulty,
-                attemptedFilter = f.attemptedFilter,
-                readFilter = f.readFilter,
-                searchQuery = f.searchQuery.trim()
-            ).map { dbCount ->
-                if (f.bookmarkedOnly || f.attemptedFilter == "ATTEMPTED" || f.readFilter == "READ") {
-                    dbCount
-                } else {
-                    maxOf(dbCount, OFFLINE_POOL_PER_TRACK)
-                }
-            }
-        }
+    val netFilteredCount: StateFlow<Int> = netBrowsePage
+        .map { it.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), OFFLINE_POOL_PER_TRACK)
 
-    val opQuestions: StateFlow<List<QuestionEntity>> = combine(
+    val netQuestions: StateFlow<List<QuestionEntity>> = netBrowsePage
+        .map { it.first }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    private val opBrowsePage: StateFlow<Pair<List<QuestionEntity>, Int>> = combine(
         _opFilter.flatMapLatest { f ->
             dao.observeFilteredQuestions(
                 userId = currentUserId,
@@ -328,8 +303,8 @@ class NetVivaViewModel(
                 difficulty = f.selectedDifficulty,
                 attemptedFilter = f.attemptedFilter,
                 readFilter = f.readFilter,
-                searchQuery = f.searchQuery.trim(),
-                limit = 250
+                searchQuery = "",
+                limit = 500
             )
         },
         _opFilter,
@@ -337,7 +312,7 @@ class NetVivaViewModel(
         attemptedIds,
         readIds
     ) { curatedList, filter, savedIds, attemptedSet, readSet ->
-        buildOfflineTrackQuestions(
+        buildOfflineTrackPage(
             trackKey = StudyTrack.COMPUTER_OPERATOR.key,
             curatedList = curatedList,
             filter = filter,
@@ -345,24 +320,75 @@ class NetVivaViewModel(
             attemptedSet = attemptedSet,
             readSet = readSet
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            emptyList<QuestionEntity>() to OFFLINE_POOL_PER_TRACK
+        )
 
-    private fun buildOfflineTrackQuestions(
+    val opFilteredCount: StateFlow<Int> = opBrowsePage
+        .map { it.second }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), OFFLINE_POOL_PER_TRACK)
+
+    val opQuestions: StateFlow<List<QuestionEntity>> = opBrowsePage
+        .map { it.first }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    private fun matchesSearchTokens(q: QuestionEntity, query: String): Boolean {
+        val rawTokens = query.trim().lowercase()
+            .split(Regex("[\\s,+]+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (rawTokens.isEmpty()) return true
+        val haystack = buildString {
+            append(q.questionBn).append(' ')
+            append(q.answerBn).append(' ')
+            append(q.explanationBn).append(' ')
+            append(q.englishFormulaOrCli).append(' ')
+            append(q.keywordsEnOrBn).append(' ')
+            append(q.tags).append(' ')
+            append(q.topic)
+        }.lowercase()
+        return rawTokens.all { token ->
+            if (haystack.contains(token)) {
+                true
+            } else {
+                when (token) {
+                    "number", "numbers" -> haystack.contains("নম্বর") || haystack.contains("port")
+                    "why", "keno" -> haystack.contains("কেন") || haystack.contains("why")
+                    "multiple", "ekadhik" -> haystack.contains("একাধিক") || haystack.contains("multiple")
+                    "all", "sob" -> haystack.contains("সকল") || haystack.contains("সব") || haystack.contains("port")
+                    else -> false
+                }
+            }
+        }
+    }
+
+    private fun buildOfflineTrackPage(
         trackKey: String,
         curatedList: List<QuestionEntity>,
         filter: TrackBrowseFilter,
         savedIds: Set<String>,
         attemptedSet: Set<String>,
         readSet: Set<String>
-    ): List<QuestionEntity> {
-        if (filter.bookmarkedOnly) {
-            return curatedList.filter { q ->
-                val safeId = sanitizeDocId(q.id)
-                q.id in savedIds || safeId in savedIds
-            }.take(filter.limit.coerceIn(30, 250))
+    ): Pair<List<QuestionEntity>, Int> {
+        val query = filter.searchQuery.trim()
+        val matchingCurated = if (query.isBlank()) {
+            curatedList
+        } else {
+            curatedList.filter { matchesSearchTokens(it, query) }
         }
 
-        val query = filter.searchQuery.trim()
+        if (filter.bookmarkedOnly) {
+            val saved = matchingCurated.filter { q ->
+                val safeId = sanitizeDocId(q.id)
+                q.id in savedIds || safeId in savedIds
+            }
+            return saved.take(filter.limit.coerceIn(30, 250)) to saved.size
+        }
+
         val pageLimit = filter.limit.coerceIn(30, 150)
         val pageStart = filter.pageStart.coerceIn(0, OFFLINE_POOL_PER_TRACK - 1)
         val seed = stableBrowseSeed(
@@ -376,8 +402,8 @@ class NetVivaViewModel(
             val windowEnd = minOf(OFFLINE_POOL_PER_TRACK.toLong(), pageStart.toLong() + pageLimit.toLong()).toInt()
             val results = ArrayList<QuestionEntity>(windowEnd - pageStart)
             for (idx in pageStart until windowEnd) {
-                if (idx < curatedList.size) {
-                    results.add(curatedList[idx])
+                if (idx < matchingCurated.size) {
+                    results.add(matchingCurated[idx])
                 } else {
                     results.add(
                         ProceduralQuestionGenerator.generateIndexedQuestion(
@@ -392,21 +418,24 @@ class NetVivaViewModel(
                     )
                 }
             }
-            return results
+            return results to maxOf(matchingCurated.size, OFFLINE_POOL_PER_TRACK)
         }
 
         if (filter.attemptedFilter == "ATTEMPTED" || filter.readFilter == "READ") {
-            return curatedList.take(pageLimit)
+            return matchingCurated.take(pageLimit) to matchingCurated.size
         }
 
-        val results = curatedList.drop(pageStart).take(pageLimit).toMutableList()
-        if (results.size >= pageLimit) return results
+        val results = matchingCurated.drop(pageStart).take(pageLimit).toMutableList()
+        var hasMoreSearchMatches = matchingCurated.drop(pageStart).size > pageLimit
+        if (results.size >= pageLimit && hasMoreSearchMatches) {
+            return results to maxOf(matchingCurated.size, pageStart + results.size + 30)
+        }
 
-        val maxScan = if (query.isNotBlank()) 450 else pageLimit * 3
-        val scanBase = maxOf(pageStart, curatedList.size)
+        val maxScan = if (query.isNotBlank()) 3500 else pageLimit * 3
+        val scanBase = maxOf(pageStart, matchingCurated.size)
         var scanned = 0
         var offset = 0
-        while (results.size < pageLimit && scanned < maxScan) {
+        while (scanned < maxScan) {
             val idx = scanBase + offset
             if (idx >= OFFLINE_POOL_PER_TRACK) break
             offset++
@@ -423,17 +452,21 @@ class NetVivaViewModel(
             val safeId = sanitizeDocId(candidate.id)
             if (filter.attemptedFilter == "UNSEEN" && (candidate.id in attemptedSet || safeId in attemptedSet)) continue
             if (filter.readFilter == "UNREAD" && (candidate.id in readSet || safeId in readSet)) continue
-            if (query.isNotBlank()) {
-                val matched = candidate.questionBn.contains(query, ignoreCase = true) ||
-                    candidate.answerBn.contains(query, ignoreCase = true) ||
-                    candidate.explanationBn.contains(query, ignoreCase = true) ||
-                    candidate.englishFormulaOrCli.contains(query, ignoreCase = true) ||
-                    candidate.tags.contains(query, ignoreCase = true)
-                if (!matched) continue
+            if (query.isNotBlank() && !matchesSearchTokens(candidate, query)) continue
+
+            if (results.size < pageLimit) {
+                results.add(candidate)
+            } else {
+                hasMoreSearchMatches = true
+                break
             }
-            results.add(candidate)
         }
-        return results
+        val totalMatched = if (query.isNotBlank()) {
+            if (hasMoreSearchMatches) pageStart + results.size + 30 else pageStart + results.size
+        } else {
+            OFFLINE_POOL_PER_TRACK
+        }
+        return results to totalMatched
     }
 
     val netFormulas: StateFlow<List<FormulaEntity>> = combine(_netFormulaTopic, _netFormulaQuery) { t, q ->
@@ -492,14 +525,12 @@ class NetVivaViewModel(
             val allQuestions = SeedQuestionsPart1.items +
                 SeedQuestionsPart2.items +
                 SeedQuestionsPart3.items +
+                SeedProtocolPortsQuestions.items +
+                SeedNetworkingGranularQuestions.items +
                 SeedOperatorQuestions.items
-            if (dao.getQuestionCountOnce() < allQuestions.size) {
-                dao.upsertQuestions(allQuestions)
-            }
+            dao.upsertQuestions(allQuestions)
             val allFormulas = SeedFormulas.items + SeedOperatorFormulas.items
-            if (dao.getFormulaCountOnce() < allFormulas.size) {
-                dao.upsertFormulas(allFormulas)
-            }
+            dao.upsertFormulas(allFormulas)
         }
     }
 

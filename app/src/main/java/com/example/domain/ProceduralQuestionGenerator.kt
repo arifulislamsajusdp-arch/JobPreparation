@@ -148,16 +148,52 @@ object ProceduralQuestionGenerator {
             )
         }
         return when (topic) {
-            NetTopic.SUBNETTING -> generateSubnettingQuestion(id, difficultyKey, questionTypeKey, rng)
+            NetTopic.SUBNETTING -> if (rng.nextInt(5) == 0) {
+                NetworkingGranularGenerators.generateSubnettingConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateSubnettingQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
             NetTopic.TCP_IP -> generateTcpIpDelayOrHeaderQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.ROUTING -> generateRoutingQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.PROTOCOLS -> generateProtocolPortQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.PHYSICAL -> generatePhysicalPoEQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.OSI -> generateOsiQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.SWITCHING -> generateSwitchingQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.SECURITY -> generateSecurityQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.CLOUD_SDN -> generateCloudSdnQuestion(id, difficultyKey, questionTypeKey, rng)
-            NetTopic.CLI_TOOLS -> generateCliToolsQuestion(id, difficultyKey, questionTypeKey, rng)
+            NetTopic.ROUTING -> if (rng.nextInt(3) != 0) {
+                NetworkingGranularGenerators.generateRoutingConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateRoutingQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
+            NetTopic.PROTOCOLS -> if (rng.nextInt(4) == 0) {
+                NetworkingGranularGenerators.generateProtocolMechanicsQuestion(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateProtocolPortQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
+            NetTopic.PHYSICAL -> if (rng.nextBoolean()) {
+                NetworkingGranularGenerators.generatePhysicalConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generatePhysicalPoEQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
+            NetTopic.OSI -> if (rng.nextBoolean()) {
+                NetworkingGranularGenerators.generateOsiConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateOsiQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
+            NetTopic.SWITCHING -> if (rng.nextBoolean()) {
+                NetworkingGranularGenerators.generateSwitchingConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateSwitchingQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
+            NetTopic.SECURITY -> if (rng.nextInt(3) != 0) {
+                NetworkingGranularGenerators.generateSecurityConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateSecurityQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
+            NetTopic.CLOUD_SDN -> if (rng.nextBoolean()) {
+                NetworkingGranularGenerators.generateCloudSdnConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateCloudSdnQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
+            NetTopic.CLI_TOOLS -> if (rng.nextBoolean()) {
+                NetworkingGranularGenerators.generateCliToolsConcept(id, difficultyKey, questionTypeKey, rng)
+            } else {
+                generateCliToolsQuestion(id, difficultyKey, questionTypeKey, rng)
+            }
             else -> generateSubnettingQuestion(id, difficultyKey, questionTypeKey, rng)
         }
     }
@@ -323,40 +359,144 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        val pkt = rng.nextInt(128, 9000)
-        val bw = rng.nextInt(1, 1000)
-        val dist = rng.nextInt(5, 4000)
-        val res = SubnetCalculator.calculateDelay(pkt.toDouble(), bw.toDouble(), dist.toDouble())
-        val transStr = String.format(Locale.US, "%.3f ms", res.transmissionMs)
-        val propStr = String.format(Locale.US, "%.3f ms", res.propagationMs)
-        val totalStr = String.format(Locale.US, "%.3f ms", res.totalMs)
+        return when (rng.nextInt(4)) {
+            0 -> {
+                val pkt = rng.nextInt(128, 9000)
+                val bw = rng.nextInt(1, 1000)
+                val dist = rng.nextInt(5, 4000)
+                val res = SubnetCalculator.calculateDelay(pkt.toDouble(), bw.toDouble(), dist.toDouble())
+                val transStr = String.format(Locale.US, "%.3f ms", res.transmissionMs)
+                val propStr = String.format(Locale.US, "%.3f ms", res.propagationMs)
+                val totalStr = String.format(Locale.US, "%.3f ms", res.totalMs)
 
-        val qPrompt = "$pkt Bytes-এর একটি প্যাকেট $bw Mbps লিংকে $dist km ফাইবার অপটিক দূরত্ব (বেগ 2×10^8 m/s) অতিক্রম করলে Transmission Delay এবং Total Delay কত?"
-        val ans = "Transmission Delay = $transStr, Propagation Delay = $propStr এবং Total Delay = $totalStr।"
-        val options = buildUniqueOptions(
-            correct = "Tx: $transStr, Total: $totalStr",
-            distractors = listOf(
-                "Tx: ${String.format(Locale.US, "%.3f ms", res.transmissionMs / 8.0)}, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs / 4.0)}",
-                "Tx: $propStr, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs * 2.0)}",
-                "Tx: ${String.format(Locale.US, "%.3f ms", res.transmissionMs * 2.0)}, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs + 5.0)}"
-            ),
-            rng = rng
-        )
-        return QuestionEntity(
-            id = id,
-            topic = NetTopic.TCP_IP.key,
-            questionType = questionTypeKey,
-            difficulty = difficultyKey,
-            questionBn = qPrompt,
-            answerBn = ans,
-            explanationBn = "Transmission Delay = (Packet Bytes × 8) / Bandwidth (bps) এবং Propagation Delay = Distance (m) / 2×10^8 m/s; দুটোর যোগফলই মোট লেটেন্সি।",
-            englishFormulaOrCli = "Tx=($pkt*8)/(${bw}e6)=$transStr | Prop=(${dist}e3)/(2e8)=$propStr | Total=$totalStr",
-            mcqOptionsJoined = options.first.joinToString("||"),
-            correctOptionIndex = options.second,
-            keywordsEnOrBn = "$transStr,$totalStr,transmission,propagation",
-            tags = "Auto-Generated,Delay,Bandwidth,TCP/IP",
-            version = 100
-        )
+                val qPrompt = "$pkt Bytes-এর একটি প্যাকেট $bw Mbps লিংকে $dist km ফাইবার অপটিক দূরত্ব (বেগ 2×10^8 m/s) অতিক্রম করলে Transmission Delay এবং Total Delay কত?"
+                val ans = "Transmission Delay = $transStr, Propagation Delay = $propStr এবং Total Delay = $totalStr।"
+                val options = buildUniqueOptions(
+                    correct = "Tx: $transStr, Total: $totalStr",
+                    distractors = listOf(
+                        "Tx: ${String.format(Locale.US, "%.3f ms", res.transmissionMs / 8.0)}, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs / 4.0)}",
+                        "Tx: $propStr, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs * 2.0)}",
+                        "Tx: ${String.format(Locale.US, "%.3f ms", res.transmissionMs * 2.0)}, Total: ${String.format(Locale.US, "%.3f ms", res.totalMs + 5.0)}"
+                    ),
+                    rng = rng
+                )
+                QuestionEntity(
+                    id = id,
+                    topic = NetTopic.TCP_IP.key,
+                    questionType = questionTypeKey,
+                    difficulty = difficultyKey,
+                    questionBn = qPrompt,
+                    answerBn = ans,
+                    explanationBn = "Transmission Delay = (Packet Bytes × 8) / Bandwidth (bps) এবং Propagation Delay = Distance (m) / 2×10^8 m/s; দুটোর যোগফলই মোট লেটেন্সি।",
+                    englishFormulaOrCli = "Tx=($pkt*8)/(${bw}e6)=$transStr | Prop=(${dist}e3)/(2e8)=$propStr | Total=$totalStr",
+                    mcqOptionsJoined = options.first.joinToString("||"),
+                    correctOptionIndex = options.second,
+                    keywordsEnOrBn = "$transStr,$totalStr,transmission,propagation,delay,tcp/ip",
+                    tags = "Auto-Generated,Delay,Bandwidth,TCP/IP",
+                    version = 101
+                )
+            }
+            1 -> {
+                val cases = listOf(
+                    Triple(
+                        "ফাইল, ই-মেইল ও রিমোট CLI (FTP 20/21, SSH 22, Telnet 23, SMTP 25/587, HTTP 80) কেন UDP-র বদলে TCP ব্যবহার করে?",
+                        "TCP Connection-oriented (3-Way Handshake), সিকোয়েন্স নম্বর, Acknowledgement ও Retransmission দেয়—ফলে একটি বাইটও না হারিয়ে ক্রমানুসারে গন্তব্যে পৌঁছে।",
+                        "TCP (20-60B Header): Reliable, Ordered, Retransmission | Telnet:23, SSH:22, FTP:20/21, SMTP:25/587"
+                    ),
+                    Triple(
+                        "DHCP (67/68), TFTP (69), NTP (123), SNMP (161/162) এবং VoIP RTP কেন TCP-র বদলে UDP ব্যবহার করে?",
+                        "UDP Connectionless এবং মাত্র ৮-বাইট হেডারযুক্ত; ব্রডকাস্ট (DHCP) বা রিয়েল-টাইম ভয়েস/সময় সিঙ্কে কম লেটেন্সি ও শূন্য হ্যান্ডশেক ওভারহেডের জন্য UDP অপরিহার্য।",
+                        "UDP (8B Header): Connectionless, Low Latency, Broadcast OK | DHCP:67/68, TFTP:69, NTP:123, SNMP:161/162"
+                    ),
+                    Triple(
+                        "DNS (Port 53), RDP (Port 3389), SIP (Port 5060) ও HTTPS (Port 443) কোনগুলো TCP ও UDP উভয়ই ব্যবহার করে ও কেন?",
+                        "DNS সাধারণ কুয়েরিতে UDP 53 এবং Zone Transfer/বড় উত্তরে TCP 53 ব্যবহার করে; HTTPS (HTTP/1.1-2) TCP 443 ও HTTP/3 QUIC UDP 443; RDP ও SIP কম লেটেন্সির জন্য উভয় পোর্টই সাপোর্ট করে।",
+                        "Dual Transport: DNS(53), HTTPS/QUIC(443), Kerberos(88), Syslog(514/6514), RDP(3389), SIP(5060)"
+                    )
+                )
+                val picked = cases[rng.nextInt(cases.size)]
+                val options = buildUniqueOptions(
+                    correct = picked.second,
+                    distractors = cases.filter { it != picked }.map { it.second } + listOf("TCP ও UDP-এর কাজে কোনো পার্থক্য নেই, উভয়েই ব্রডকাস্ট করে"),
+                    rng = rng
+                )
+                QuestionEntity(
+                    id = id,
+                    topic = NetTopic.TCP_IP.key,
+                    questionType = questionTypeKey,
+                    difficulty = difficultyKey,
+                    questionBn = picked.first,
+                    answerBn = picked.second,
+                    explanationBn = "নির্ভরযোগ্যতা (Reliability) চাইলে TCP এবং ন্যূনতম লেটেন্সি বা ব্রডকাস্ট চাইলে UDP বেছে নেওয়া হয়।",
+                    englishFormulaOrCli = picked.third,
+                    mcqOptionsJoined = options.first.joinToString("||"),
+                    correctOptionIndex = options.second,
+                    keywordsEnOrBn = "tcp,udp,port,telnet,ssh,ftp,dhcp,dns,rdp,snmp,tftp,ntp",
+                    tags = "Auto-Generated,TCP vs UDP,Ports,Transport",
+                    version = 101
+                )
+            }
+            2 -> {
+                val flags = listOf(
+                    Triple("SYN + SYN-ACK + ACK", "TCP 3-Way Handshake প্রক্রিয়ায় কানেকশন শুরু ও Sequence Number সিঙ্ক করে", "Client(SYN) -> Server(SYN+ACK) -> Client(ACK)"),
+                    Triple("FIN + ACK (4-Way Teardown)", "সচল TCP কানেকশন স্বাভাবিকভাবে উভয় প্রান্ত থেকে বন্ধ করার জন্য ব্যবহৃত হয়", "FIN -> ACK -> FIN -> ACK"),
+                    Triple("RST (Reset Flag)", "বন্ধ পোর্টে প্যাকেট এলে বা অবৈধ সেশন তাৎক্ষণিকভাবে বিচ্ছিন্ন করতে ব্যবহৃত হয়", "TCP Flag RST = Immediate Abort / Closed Port"),
+                    Triple("PSH ও URG Flag", "বাফার পূর্ণ হওয়ার অপেক্ষা না করে তাৎক্ষণিক অ্যাপ্লিকেশনে ডেটা পাঠাতে (PSH) ও জরুরি ডেটা চিহ্নিত করতে (URG) লাগে", "TCP Header Flags: URG, ACK, PSH, RST, SYN, FIN")
+                )
+                val picked = flags[rng.nextInt(flags.size)]
+                val qPrompt = "TCP হেডারে '${picked.first}' ফ্ল্যাগ/প্রক্রিয়াটি কখন ও কেন ব্যবহৃত হয়?"
+                val options = buildUniqueOptions(
+                    correct = picked.second,
+                    distractors = flags.filter { it != picked }.map { it.second },
+                    rng = rng
+                )
+                QuestionEntity(
+                    id = id,
+                    topic = NetTopic.TCP_IP.key,
+                    questionType = questionTypeKey,
+                    difficulty = difficultyKey,
+                    questionBn = qPrompt,
+                    answerBn = "${picked.first}: ${picked.second}।",
+                    explanationBn = "Wireshark-এ TCP সমস্যা বা ফায়ারওয়াল ড্রপ (RST vs Timeout) বুঝতে ৬টি TCP ফ্ল্যাগ জানা অপরিহার্য।",
+                    englishFormulaOrCli = picked.third,
+                    mcqOptionsJoined = options.first.joinToString("||"),
+                    correctOptionIndex = options.second,
+                    keywordsEnOrBn = "tcp,flags,syn,ack,fin,rst,psh,urg,handshake",
+                    tags = "Auto-Generated,TCP Flags,Handshake,TCP/IP",
+                    version = 101
+                )
+            }
+            else -> {
+                val rangeItems = listOf(
+                    Triple("Well-Known / System Ports (0–1023)", "FTP (20/21), SSH (22), Telnet (23), SMTP (25), DNS (53), DHCP (67/68), HTTP (80), HTTPS (443)-এর মতো কোর সিস্টেম প্রোটোকল", "0-1023: Well-Known Ports (System/Root Privileges)"),
+                    Triple("Registered / User Ports (1024–49151)", "RADIUS (1812/1813), OpenVPN (1194), MS SQL (1433), MySQL (3306), RDP (3389), PostgreSQL (5432), HTTP Alt (8080)-এর মতো অ্যাপ সার্ভিস", "1024-49151: Registered Ports (Databases & User Apps)"),
+                    Triple("Dynamic / Ephemeral Ports (49152–65535)", "ক্লায়েন্ট পিসি যখন কোনো সার্ভারে (যেমন Port 443) কানেক্ট করে, তখন অস্থায়ী Source Port হিসেবে OS এখান থেকে পোর্ট বরাদ্দ করে", "49152-65535: Ephemeral Client Source Ports"),
+                    Triple("IP Protocol Numbers (ICMP=1, TCP=6, UDP=17, GRE=47, ESP=50, OSPF=89)", "এগুলো TCP/UDP পোর্ট নম্বর নয়; IPv4 হেডারের 8-bit Protocol ফিল্ডে থাকে যা বলে IP প্যাকেটের ভেতর কোন প্রোটোকল আছে", "IP Proto: ICMP=1 | TCP=6 | UDP=17 | GRE=47 | ESP=50 | AH=51 | OSPF=89")
+                )
+                val picked = rangeItems[rng.nextInt(rangeItems.size)]
+                val qPrompt = "নেটওয়ার্কিংয়ে '${picked.first}' বলতে কী বোঝায় এবং এটি কোথায় ব্যবহৃত হয়?"
+                val options = buildUniqueOptions(
+                    correct = picked.second,
+                    distractors = rangeItems.filter { it != picked }.map { it.second },
+                    rng = rng
+                )
+                QuestionEntity(
+                    id = id,
+                    topic = NetTopic.TCP_IP.key,
+                    questionType = questionTypeKey,
+                    difficulty = difficultyKey,
+                    questionBn = qPrompt,
+                    answerBn = "${picked.first}: ${picked.second}।",
+                    explanationBn = "মোট ৬৫,৫৩৬টি (১৬-বিট) পোর্ট নম্বরকে IANA ৩টি রেঞ্জে ভাগ করেছে; আর OSPF/ICMP/GRE পোর্ট নয়, IP প্রোটোকল নম্বর ব্যবহার করে।",
+                    englishFormulaOrCli = picked.third,
+                    mcqOptionsJoined = options.first.joinToString("||"),
+                    correctOptionIndex = options.second,
+                    keywordsEnOrBn = "port,range,well-known,registered,ephemeral,protocol number,icmp,ospf,tcp,udp,telnet",
+                    tags = "Auto-Generated,Port Ranges,IP Protocol Numbers,TCP/IP",
+                    version = 101
+                )
+            }
+        }
     }
 
     private fun generateRoutingQuestion(
@@ -437,44 +577,263 @@ object ProceduralQuestionGenerator {
         questionTypeKey: String,
         rng: Random
     ): QuestionEntity {
-        data class ServicePort(val service: String, val port: String, val transport: String, val roleBn: String)
+        data class ServicePort(
+            val service: String,
+            val port: String,
+            val transport: String,
+            val roleBn: String,
+            val multiPortReasonBn: String
+        )
         val services = listOf(
-            ServicePort("SSH", "22", "TCP", "নিরাপদ রিমোট CLI লগইন ও টানেলিং"),
-            ServicePort("DNS", "53", "UDP/TCP", "ডোমেইন নাম থেকে IP রেজল্যুশন ও জোন ট্রান্সফার"),
-            ServicePort("DHCP", "67/68", "UDP", "ডিভাইসকে স্বয়ংক্রিয়ভাবে IP, Mask ও Gateway প্রদান"),
-            ServicePort("HTTPS", "443", "TCP", "TLS এনক্রিপ্টেড নিরাপদ ওয়েব কমিউনিকেশন"),
-            ServicePort("SNMP", "161/162", "UDP", "রাউটার-সুইচ মনিটরিং ও ট্র্যাপ অ্যালার্ট"),
-            ServicePort("BGP", "179", "TCP", "ইন্টারনেট Autonomous System-গুলোর মধ্যে রাউটিং এক্সচেঞ্জ"),
-            ServicePort("NTP", "123", "UDP", "নেটওয়ার্ক ডিভাইস ও লগের সময় সিঙ্ক করা"),
-            ServicePort("RDP", "3389", "TCP/UDP", "উইন্ডোজ গ্রাফিক্যাল রিমোট ডেস্কটপ সংযোগ"),
-            ServicePort("Syslog", "514", "UDP", "সেন্ট্রাল লগ সার্ভারে নেটওয়ার্ক ইভেন্ট লগ পাঠানো"),
-            ServicePort("TFTP", "69", "UDP", "ছোট কনফিগ বা IOS ইমেজ দ্রুত ট্রান্সফার")
+            ServicePort(
+                "FTP / FTPS", "20, 21 (FTPS 989/990)", "TCP",
+                "ক্লায়েন্ট ও সার্ভারের মধ্যে ফাইল আপলোড/ডাউনলোড করা",
+                "Port 21-এ কমান্ড/লগইন (Control) এবং Port 20-এ Active ডেটা ট্রান্সফার হয় (Passive Mode-এ >1023; FTPS Implicit-এ 990/989)"
+            ),
+            ServicePort(
+                "SSH / SFTP / SCP", "22", "TCP",
+                "নিরাপদ এনক্রিপ্টেড রিমোট CLI লগইন, টানেলিং ও সিকিউর ফাইল ট্রান্সফার",
+                "SSH, SFTP এবং SCP—তিনটিই নির্ভরযোগ্য এনক্রিপ্টেড চ্যানেলের জন্য একক TCP Port 22 ব্যবহার করে"
+            ),
+            ServicePort(
+                "Telnet", "23", "TCP",
+                "আনএনক্রিপ্টেড (প্লেইন-টেক্সট) রিমোট টার্মিনাল CLI অ্যাক্সেস ও পোর্ট টেস্ট",
+                "Telnet TCP Port 23-এ প্লেইন-টেক্সটে ডেটা পাঠায় বলে নিরাপদ কাজে এর বদলে SSH (22) ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "SMTP / SMTPS", "25, 465, 587", "TCP",
+                "আউটগোয়িং ই-মেইল পাঠানো ও সার্ভার-টু-সার্ভার মেইল রিলে করা",
+                "Port 25 সার্ভার-টু-সার্ভার রিলে, Port 587 আধুনিক STARTTLS ক্লায়েন্ট সাবমিশন এবং Port 465 Implicit TLS (SMTPS)-এর জন্য ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "WHOIS", "43", "TCP",
+                "ডোমেইন নাম ও পাবলিক IP রেজিস্ট্রেশন মালিকানা তথ্য যাচাই",
+                "WHOIS কুয়েরি নির্ভরযোগ্য টেক্সট রেসপন্সের জন্য TCP Port 43 ব্যবহার করে"
+            ),
+            ServicePort(
+                "TACACS+", "49", "TCP",
+                "নেটওয়ার্ক ডিভাইসে এনক্রিপ্টেড AAA ও CLI কমান্ড-বাই-কমান্ড অথরাইজেশন",
+                "RADIUS (UDP 1812/1813)-এর বিপরীতে TACACS+ সম্পূর্ণ পে-লোড এনক্রিপ্ট করে একটিই TCP Port 49 ব্যবহার করে"
+            ),
+            ServicePort(
+                "DNS / DoT / DoH", "53 (DoT 853, DoH 443)", "UDP ও TCP",
+                "ডোমেইন নাম থেকে IP রেজল্যুশন ও DNS জোন ট্রান্সফার",
+                "ছোট দ্রুত কুয়েরির জন্য UDP 53; >512B বড় উত্তর ও Zone Transfer (AXFR/IXFR)-এর জন্য TCP 53 এবং এনক্রিপ্টেড DoT (853)/DoH (443) ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "DHCP / DHCPv6", "67, 68 (v6: 546, 547)", "UDP",
+                "নেটওয়ার্ক ডিভাইসকে স্বয়ংক্রিয়ভাবে IP, Mask, Gateway ও DNS প্রদান (DORA)",
+                "শুরুতে ক্লায়েন্টের IP না থাকায় Server শোনে UDP 67-এ এবং Client শোনে UDP 68-এ (DHCPv6-এ Client 546, Server 547)"
+            ),
+            ServicePort(
+                "TFTP", "69", "UDP",
+                "PXE ডিস্কলেস বুট, রাউটার কনফিগ ও ফার্মওয়্যার দ্রুত হালকাভাবে ট্রান্সফার",
+                "অথেনটিকেশন ছাড়া ক্ষুদ্র হ্যান্ডশেকহীন ট্রান্সফারের জন্য TFTP UDP Port 69 (তারপর ডেটার জন্য Ephemeral UDP পোর্ট) নেয়"
+            ),
+            ServicePort(
+                "HTTP / HTTP-Alt", "80, 8080", "TCP",
+                "ওয়েব ব্রাউজার ও সার্ভারের মধ্যে সাধারণ ওয়েবপেজ ও API কমিউনিকেশন",
+                "Port 80 মূল HTTP এবং রুট প্রিভিলেজ ছাড়া প্রক্সি/ডেভ সার্ভার চালাতে অল্টারনেট Port 8080 (বা 8000) ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "Kerberos", "88, 464 (kadmin 749)", "TCP ও UDP",
+                "Active Directory ও এন্টারপ্রাইজ নেটওয়ার্কে টিকিট-ভিত্তিক SSO অথেনটিকেশন",
+                "Port 88 দিয়ে AS/TGS টিকেট ইস্যু, Port 464 দিয়ে পাসওয়ার্ড পরিবর্তন (`kpasswd`) এবং Port 749-এ অ্যাডমিন ডেমন চলে"
+            ),
+            ServicePort(
+                "POP3 / POP3S", "110, 995", "TCP",
+                "মেইল সার্ভার থেকে ইনবক্সের ই-মেইল লোকাল ডিভাইসে ডাউনলোড করা",
+                "প্লেইন/STARTTLS-এর জন্য TCP 110 এবং Implicit SSL/TLS এনক্রিপ্টেড POP3S-এর জন্য TCP 995 ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "NTP", "123", "UDP",
+                "সার্ভার, রাউটার, সুইচ ও নিরাপত্তা লগের সঠিক ঘড়ি (Time) সিঙ্ক করা",
+                "কম লেটেন্সিতে সময় সিঙ্ক বজায় রাখতে NTP UDP Port 123 ব্যবহার করে (Kerberos ও TLS সার্টিফিকেটের জন্য অপরিহার্য)"
+            ),
+            ServicePort(
+                "MS RPC", "135", "TCP ও UDP",
+                "Windows ডিস্ট্রিবিউটেড সার্ভিস ও Active Directory রেপ্লিকেশনে এন্ডপয়েন্ট ম্যাপিং",
+                "ক্লায়েন্ট কোন ডায়নামিক উচ্চ পোর্টে RPC সার্ভিস পাবে তা জানতে প্রথমে Port 135 (Endpoint Mapper)-এ যোগাযোগ করে"
+            ),
+            ServicePort(
+                "NetBIOS & SMB/CIFS", "137, 138, 139 ও 445", "UDP (137/138) ও TCP (139/445)",
+                "Windows ও Samba নেটওয়ার্ক ফাইল ও প্রিন্টার শেয়ারিং",
+                "পুরোনো NetBIOS-এ Name 137 (UDP), Datagram 138 (UDP) ও Session 139 (TCP); আর আধুনিক Direct SMB চলে TCP Port 445-এ"
+            ),
+            ServicePort(
+                "IMAP / IMAPS", "143, 993", "TCP",
+                "সার্ভারেই ই-মেইল ফোল্ডার রেখে একাধিক ডিভাইসে রিয়েল-টাইম সিঙ্ক করা",
+                "প্লেইন/STARTTLS-এর জন্য TCP 143 এবং নিরাপদ Implicit SSL/TLS (IMAPS)-এর জন্য TCP 993 ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "SNMP", "161, 162 (TLS 10161/10162)", "UDP",
+                "রাউটার, সুইচ ও সার্ভারের হেলথ মনিটরিং এবং ফল্ট অ্যালার্ট পাঠানো",
+                "Manager থেকে Agent-কে পোল করতে (GET/SET) UDP 161 এবং Agent থেকে Manager-এ অ্যালার্ট (Trap/Inform) পাঠাতে UDP 162 লাগে"
+            ),
+            ServicePort(
+                "BGP", "179", "TCP",
+                "ইন্টারনেটের ভিন্ন ভিন্ন Autonomous System (AS)-এর মধ্যে রাউট বিনিময়",
+                "বড় ইন্টারনেট রাউটিং টেবিল নির্ভরযোগ্যভাবে আদান-প্রদান করতে BGP TCP Port 179 ব্যবহার করে"
+            ),
+            ServicePort(
+                "LDAP / LDAPS", "389, 636 (GC 3268/3269)", "TCP (ও UDP 389)",
+                "ডিরেক্টরি সার্ভিস ও Active Directory ইউজার/গ্রুপ লুকআপ",
+                "Standard LDAP চলে Port 389, এনক্রিপ্টেড LDAPS চলে TCP 636 এবং AD Global Catalog কুয়েরি চলে 3268/3269 পোর্টে"
+            ),
+            ServicePort(
+                "HTTPS / HTTP3 / Alt", "443, 8443", "TCP ও UDP (QUIC)",
+                "TLS এনক্রিপ্টেড নিরাপদ ওয়েবসাইট, API ও DoH যোগাযোগ",
+                "HTTP/1.1 ও HTTP/2-এ TCP 443, HTTP/3 QUIC-এ UDP 443 এবং অল্টারনেট অ্যাডমিন/অ্যাপ প্যানেলের জন্য TCP 8443 ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "IKE / IPSec NAT-T", "500, 4500", "UDP",
+                "IPSec Site-to-Site ও Remote Access VPN কী এক্সচেঞ্জ ও NAT ট্রাভার্সাল",
+                "প্রথমে UDP 500-এ IKE কী নেগোসিয়েশন হয়; পথে NAT ডিভাইস থাকলে ESP এনক্যাপসুলেট করতে UDP 4500 (NAT-T)-এ সুইচ করে"
+            ),
+            ServicePort(
+                "Syslog", "514 (UDP), 6514 (TCP TLS)", "UDP ও TCP",
+                "নেটওয়ার্ক ডিভাইস ও সার্ভারের ইভেন্ট লগ সেন্ট্রাল লগ সার্ভারে পাঠানো",
+                "ক্লাসিক প্লেইন-টেক্সট Syslog চলে UDP 514-এ এবং এনক্রিপ্টেড নিরাপদ Syslog (RFC 5425) চলে TCP Port 6514-এ"
+            ),
+            ServicePort(
+                "RIP / RIPng", "520 (v6: 521)", "UDP",
+                "Hop Count নির্ভর ছোট বা লিগ্যাসি ডায়নামিক রাউটিং প্রোটোকল",
+                "IPv4-এর RIPv1/v2 ব্যবহার করে UDP 520 এবং IPv6-এর RIPng ব্যবহার করে UDP 521"
+            ),
+            ServicePort(
+                "RTSP / IPP / LDP", "554 (RTSP), 631 (IPP), 646 (LDP)", "TCP/UDP",
+                "মিডিয়া স্ট্রিমিং কন্ট্রোল (RTSP), নেটওয়ার্ক প্রিন্টিং (IPP) ও MPLS লেবেল (LDP)",
+                "কাজ ভেদে RTSP 554, CUPS/প্রিন্টিং IPP 631 এবং MPLS LDP সিগন্যালিং TCP/UDP 646 ব্যবহার করে"
+            ),
+            ServicePort(
+                "OpenVPN / WireGuard", "1194 (OpenVPN), 51820 (WireGuard)", "UDP / TCP",
+                "আধুনিক সফটওয়্যার-ভিত্তিক নিরাপদ VPN টানেল তৈরি করা",
+                "OpenVPN ডিফল্ট UDP/TCP 1194-এ (প্রক্সি বাইপাসে TCP 443-তেও চলে) এবং দ্রুতগতির WireGuard চলে UDP 51820-তে"
+            ),
+            ServicePort(
+                "MS SQL Server", "1433, 1434", "TCP 1433 / UDP 1434",
+                "Microsoft SQL ডেটাবেস কানেকশন ও মাল্টি-ইনস্ট্যান্স ডিসকভারি",
+                "ডিফল্ট ডেটাবেস ইঞ্জিন শোনে TCP 1433-এ, আর Named Instance কোন পোর্টে চলছে তা জানাতে SQL Browser শোনে UDP 1434-এ"
+            ),
+            ServicePort(
+                "Oracle / MySQL / Postgres / Redis / MongoDB", "1521, 3306, 5432, 6379, 27017", "TCP",
+                "রিলেশনাল ও NoSQL/In-Memory ডেটাবেস সার্ভার যোগাযোগ",
+                "Oracle 1521, MySQL/MariaDB 3306, PostgreSQL 5432, Redis 6379 এবং MongoDB 27017 প্রতিটিই নির্ভরযোগ্যতায় TCP নেয়"
+            ),
+            ServicePort(
+                "L2TP / PPTP VPN", "1701 (UDP), 1723 (TCP)", "UDP / TCP",
+                "লিগ্যাসি ও IPSec-সমর্থিত টানেলিং VPN প্রোটোকল",
+                "L2TP সাধারণত IPSec-এর সাথে UDP 1701 ব্যবহার করে, আর অনিরাপদ PPTP TCP 1723 (কন্ট্রোল) ও GRE Protocol 47 (ডেটা) নেয়"
+            ),
+            ServicePort(
+                "RADIUS", "1812, 1813 (Legacy 1645/1646)", "UDP",
+                "Wi-Fi (802.1X), ISP PPPoE ও VPN ইউজার AAA অথেনটিকেশন ও অ্যাকাউন্টিং",
+                "RADIUS-এ দুটি আলাদা কাজ থাকায় UDP 1812 (Auth/Authz) ও UDP 1813 (Accounting) ব্যবহৃত হয় (পুরোনো ডিভাইসে 1645/1646)"
+            ),
+            ServicePort(
+                "MQTT", "1883, 8883", "TCP",
+                "IoT ডিভাইস ও সেন্সরের হালকা Publish-Subscribe মেসেজিং",
+                "আনএনক্রিপ্টেড ব্রোকার কানেকশনে TCP 1883 এবং TLS-এনক্রিপ্টেড নিরাপদ MQTTS কানেকশনে TCP 8883 ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "NFS / iSCSI", "2049 (NFS), 3260 (iSCSI)", "TCP/UDP (NFS), TCP (iSCSI)",
+                "নেটওয়ার্ক ফাইল সিস্টেম শেয়ার (NFS) ও IP SAN ব্লক স্টোরেজ (iSCSI)",
+                "Linux/Unix ফাইল শেয়ারে NFS 2049 এবং হাই-স্পিড SAN ডিস্ক ম্যাপ করতে iSCSI TCP 3260 ব্যবহৃত হয়"
+            ),
+            ServicePort(
+                "RDP / VNC", "3389 (RDP), 5900+ (VNC)", "TCP ও UDP (RDP), TCP (VNC)",
+                "দূরবর্তী কম্পিউটারের গ্রাফিক্যাল ডেস্কটপ নিয়ন্ত্রণ করা",
+                "Windows RDP TCP ও UDP 3389 (গ্রাফিক্স ও অডিও স্ট্রিমিং দ্রুত করতে উভয়ই), আর VNC ডিসপ্লে :0/:1 অনুযায়ী 5900/5901 নেয়"
+            ),
+            ServicePort(
+                "SIP / SIPS + RTP", "5060, 5061 + Dynamic RTP", "UDP / TCP / TLS",
+                "VoIP ভয়েস/ভিডিও কল সেটআপ ও মিডিয়া স্ট্রিমিং",
+                "SIP কল সিগন্যালিংয়ের জন্য 5060 (প্লেইন) বা 5061 (TLS SIPS) এবং আসল অডিও-ভিডিও মিডিয়ার জন্য ডায়নামিক UDP RTP পোর্ট ব্যবহার করে"
+            ),
+            ServicePort(
+                "WinRM", "5985, 5986", "TCP",
+                "Windows Server রিমোট PowerShell ম্যানেজমেন্ট ও Ansible অটোমেশন",
+                "WinRM HTTP মোডে TCP 5985 এবং নিরাপদ HTTPS/TLS মোডে TCP 5986 ব্যবহার করে"
+            )
         )
         val picked = services[rng.nextInt(services.size)]
         val others = services.filter { it != picked }.shuffled(rng).take(3)
         val zoneNo = rng.nextInt(10, 999)
-        val qPrompt = "ফায়ারওয়াল পলিসি #$zoneNo-এ '${picked.service}' (${picked.roleBn}) ট্রাফিক অনুমতি দিতে কোন পোর্ট ও ট্রান্সপোর্ট প্রোটোকল Allow করতে হবে?"
-        val ans = "Port ${picked.port} (${picked.transport}) অনুমতি দিতে হবে; ${picked.service} ${picked.roleBn}-এর জন্য ব্যবহৃত হয়।"
-        val options = buildUniqueOptions(
-            correct = "Port ${picked.port} (${picked.transport})",
-            distractors = others.map { "Port ${it.port} (${it.transport})" },
-            rng = rng
-        )
-        return QuestionEntity(
-            id = id,
-            topic = NetTopic.PROTOCOLS.key,
-            questionType = questionTypeKey,
-            difficulty = difficultyKey,
-            questionBn = qPrompt,
-            answerBn = ans,
-            explanationBn = "ফায়ারওয়াল ACL ও প্যাকেট ক্যাপচার (`tcpdump`) বিশ্লেষণে ${picked.service}-এর জন্য Port ${picked.port} (${picked.transport}) মনে রাখা খুবই জরুরি।",
-            englishFormulaOrCli = "${picked.service}: Port ${picked.port} (${picked.transport})",
-            mcqOptionsJoined = options.first.joinToString("||"),
-            correctOptionIndex = options.second,
-            keywordsEnOrBn = "${picked.port},${picked.transport.lowercase()},${picked.service.lowercase()}",
-            tags = "Auto-Generated,Ports,Protocols,Firewall",
-            version = 100
-        )
+
+        return when (rng.nextInt(3)) {
+            0 -> {
+                val qPrompt = "ফায়ারওয়াল রুল #$zoneNo অনুযায়ী '${picked.service}' (${picked.roleBn})-এর জন্য কোন পোর্ট নম্বর ও ট্রান্সপোর্ট প্রোটোকল Allow করতে হবে?"
+                val ans = "Port ${picked.port} (${picked.transport})। ${picked.multiPortReasonBn}।"
+                val options = buildUniqueOptions(
+                    correct = "Port ${picked.port} (${picked.transport})",
+                    distractors = others.map { "Port ${it.port} (${it.transport})" },
+                    rng = rng
+                )
+                QuestionEntity(
+                    id = id,
+                    topic = NetTopic.PROTOCOLS.key,
+                    questionType = questionTypeKey,
+                    difficulty = difficultyKey,
+                    questionBn = qPrompt,
+                    answerBn = ans,
+                    explanationBn = "${picked.service}-এর ব্যবহার ও পোর্ট পার্থক্য জানলে TCP/UDP ফায়ারওয়াল এবং প্যাকেট ক্যাপচার (`tcpdump`/`wireshark`) বিশ্লেষণ সহজ হয়।",
+                    englishFormulaOrCli = "${picked.service}: Port ${picked.port} (${picked.transport})",
+                    mcqOptionsJoined = options.first.joinToString("||"),
+                    correctOptionIndex = options.second,
+                    keywordsEnOrBn = "${picked.port},${picked.transport.lowercase()},${picked.service.lowercase()},port,multiple",
+                    tags = "Auto-Generated,Ports,Protocols,TCP,UDP",
+                    version = 101
+                )
+            }
+            1 -> {
+                val qPrompt = "'${picked.service}' প্রোটোকলে কখন ও কেন এই পোর্ট নম্বরগুলো (${picked.port} — ${picked.transport}) ব্যবহৃত হয়?"
+                val ans = "${picked.service} (${picked.roleBn}): ${picked.multiPortReasonBn}।"
+                val options = buildUniqueOptions(
+                    correct = picked.multiPortReasonBn,
+                    distractors = others.map { it.multiPortReasonBn },
+                    rng = rng
+                )
+                QuestionEntity(
+                    id = id,
+                    topic = NetTopic.PROTOCOLS.key,
+                    questionType = questionTypeKey,
+                    difficulty = difficultyKey,
+                    questionBn = qPrompt,
+                    answerBn = ans,
+                    explanationBn = "অনেক প্রোটোকলে Control বনাম Data, Plaintext বনাম TLS, অথবা Client বনাম Server আলাদা রাখতে একাধিক পোর্ট ব্যবহৃত হয়।",
+                    englishFormulaOrCli = "${picked.service} (${picked.transport}) -> Ports: ${picked.port}",
+                    mcqOptionsJoined = options.first.joinToString("||"),
+                    correctOptionIndex = options.second,
+                    keywordsEnOrBn = "${picked.port},${picked.transport.lowercase()},${picked.service.lowercase()},why,multiple,port",
+                    tags = "Auto-Generated,Multi-Port,Protocols,TCP,UDP",
+                    version = 101
+                )
+            }
+            else -> {
+                val qPrompt = "প্যাকেট ক্যাপচার #$zoneNo-এ Port ${picked.port} (${picked.transport}) ট্রাফিক দেখা যাচ্ছে—এটি কোন প্রোটোকল এবং কী কাজে ব্যবহৃত হয়?"
+                val ans = "এটি '${picked.service}' প্রোটোকলের ট্রাফিক, যা ${picked.roleBn}-এ ব্যবহৃত হয়। (${picked.multiPortReasonBn})।"
+                val options = buildUniqueOptions(
+                    correct = "${picked.service} — ${picked.roleBn}",
+                    distractors = others.map { "${it.service} — ${it.roleBn}" },
+                    rng = rng
+                )
+                QuestionEntity(
+                    id = id,
+                    topic = NetTopic.PROTOCOLS.key,
+                    questionType = questionTypeKey,
+                    difficulty = difficultyKey,
+                    questionBn = qPrompt,
+                    answerBn = ans,
+                    explanationBn = "`ss -tulnp` বা `wireshark` বিশ্লেষণে পোর্ট নম্বর দেখেই সার্ভিসটি চিনে নিতে হয়।",
+                    englishFormulaOrCli = "Port ${picked.port} (${picked.transport}) => ${picked.service}",
+                    mcqOptionsJoined = options.first.joinToString("||"),
+                    correctOptionIndex = options.second,
+                    keywordsEnOrBn = "${picked.port},${picked.transport.lowercase()},${picked.service.lowercase()},port",
+                    tags = "Auto-Generated,Reverse Port Lookup,Protocols",
+                    version = 101
+                )
+            }
+        }
     }
 
     private fun generatePhysicalPoEQuestion(
