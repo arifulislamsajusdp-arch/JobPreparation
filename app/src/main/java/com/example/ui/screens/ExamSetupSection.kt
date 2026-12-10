@@ -308,10 +308,10 @@ internal fun ExamSetupSection(
                             }
                         )
                         PresetCountChip(
-                            label = tr("২ বিলিয়ন (2B+2B+2B)", "2 Billion Qs"),
+                            label = tr("২ বিলিয়ন (2B)", "2 Billion Qs"),
                             onClick = {
-                                mcqText = "2000000000"; writtenText = "2000000000"; vivaText = "2000000000"; minsText = "1440"
-                                onUpdateConfig(null, null, null, 2000000000, 2000000000, 2000000000, 1440)
+                                mcqText = "1000000000"; writtenText = "500000000"; vivaText = "500000000"; minsText = "1440"
+                                onUpdateConfig(null, null, null, 1000000000, 500000000, 500000000, 1440)
                             }
                         )
                         PresetCountChip(

@@ -29,15 +29,14 @@ class UserProgressRepository(
 ) {
     private fun requireUserId(): String {
         return auth?.currentUser?.uid
-            ?: throw IllegalStateException("Firestore ব্যবহারের আগে Gmail দিয়ে সাইন-ইন করুন।")
+            ?: throw IllegalStateException("Cloud sync requires an authenticated user.")
     }
 
     fun isAuthenticatedFor(userId: String): Boolean =
         db != null && auth?.currentUser?.uid == userId && userId.isNotBlank()
 
     private fun authenticatedUidMatchesFlow(userId: String): Flow<Boolean> =
-        AuthManager.authStateFlow(auth)
-            .map { it?.uid == userId }
+        flowOf(auth?.currentUser?.uid == userId)
             .distinctUntilChanged()
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> {

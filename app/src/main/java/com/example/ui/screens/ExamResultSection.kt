@@ -303,7 +303,7 @@ internal fun ExamResultSection(
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isOnline) EmeraldSuccess.copy(alpha = 0.14f) else AmberWarning.copy(alpha = 0.16f),
+                        color = EmeraldSuccess.copy(alpha = 0.14f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("attempted_saved_notice")
@@ -316,26 +316,23 @@ internal fun ExamResultSection(
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = if (isOnline) EmeraldSuccess else AmberWarning,
+                                tint = EmeraldSuccess,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = when {
-                                    state.totalQuestionCount > state.reviewItems.size -> tr(
+                                text = if (state.totalQuestionCount > state.reviewItems.size) {
+                                    tr(
                                         "উত্তর দেওয়া প্রশ্ন ও প্রথম নমুনা মিলিয়ে ${state.reviewItems.size}টি রিভিউ কার্ড দেখানো হচ্ছে।",
                                         "Showing ${state.reviewItems.size} answered & sample review cards out of ${numFormatter.format(state.totalQuestionCount)} questions."
                                     )
-                                    !isOnline || pendingSyncCount > 0 -> tr(
-                                        "অফলাইনে ফলাফল লোকাল ডেটাবেসে সেভ হয়েছে — অনলাইন হলে জিমেইল প্রোফাইলে সিঙ্ক হবে।",
-                                        "Results saved locally offline — will auto-sync to your Gmail profile when online."
-                                    )
-                                    else -> tr(
-                                        "ফলাফল আপনার জিমেইল প্রোফাইলে সংরক্ষিত হয়েছে।",
-                                        "Results saved privately to your Gmail profile."
+                                } else {
+                                    tr(
+                                        "ফলাফল আপনার ডিভাইসের প্রগ্রেস রিপোর্টে সংরক্ষিত হয়েছে।",
+                                        "Results saved to your device's Progress Report."
                                     )
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isOnline) EmeraldSuccess else AmberWarning,
+                                color = EmeraldSuccess,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

@@ -131,9 +131,9 @@ class ProceduralQuestionGeneratorTest {
             writtenCount = 10_000,
             vivaCount = 20_000
         )
-        assertEquals(80_000, deck.totalCount)
-        assertEquals(50_000, deck.writtenStartIndex)
-        assertEquals(60_000, deck.vivaStartIndex)
+        assertEquals(80_000L, deck.totalCount)
+        assertEquals(50_000L, deck.writtenStartIndex)
+        assertEquals(60_000L, deck.vivaStartIndex)
 
         val mcqSample = deck.questionAt(12_345)
         assertEquals(QuestionType.MCQ.key, mcqSample.questionType)
@@ -150,6 +150,52 @@ class ProceduralQuestionGeneratorTest {
         val vivaSample = deck.questionAt(79_999)
         assertEquals(QuestionType.VIVA.key, vivaSample.questionType)
         assertFalse(deck.isMcqSlot(79_999))
+    }
+
+    @Test
+    fun virtualExamDeckAndBankSupportTwoBillionPerTrackOffline() {
+        val sixBillionDeck = com.example.domain.VirtualExamDeck(
+            seed = 2026L,
+            trackFilter = "ALL",
+            topicFilter = "ALL",
+            difficultyFilter = "ALL",
+            mcqCount = 2_000_000_000,
+            writtenCount = 2_000_000_000,
+            vivaCount = 2_000_000_000
+        )
+        assertEquals(6_000_000_000L, sixBillionDeck.totalCount)
+        assertEquals(2_000_000_000L, sixBillionDeck.writtenStartIndex)
+        assertEquals(4_000_000_000L, sixBillionDeck.vivaStartIndex)
+
+        val firstMcq = sixBillionDeck.questionAt(0L)
+        assertEquals(QuestionType.MCQ.key, firstMcq.questionType)
+        assertTrue(sixBillionDeck.isMcqSlot(0L))
+
+        val lastMcq = sixBillionDeck.questionAt(1_999_999_999L)
+        assertEquals(QuestionType.MCQ.key, lastMcq.questionType)
+        assertTrue(sixBillionDeck.isMcqSlot(1_999_999_999L))
+
+        val lastViva = sixBillionDeck.questionAt(5_999_999_999L)
+        assertEquals(QuestionType.VIVA.key, lastViva.questionType)
+        assertFalse(sixBillionDeck.isMcqSlot(5_999_999_999L))
+
+        val highBankQuestion = ProceduralQuestionGenerator.generateIndexedQuestion(
+            id = "vbank_op_1999999999",
+            trackFilter = "OPERATOR",
+            topicFilter = "ALL",
+            difficultyFilter = "ALL",
+            forcedTypeKey = "ALL",
+            seed = 123456L,
+            index = 1_999_999_999L
+        )
+        assertTrue(highBankQuestion.questionBn.isNotBlank())
+        assertTrue(highBankQuestion.answerBn.isNotBlank())
+        assertTrue(highBankQuestion.questionType in listOf(
+            QuestionType.MCQ.key,
+            QuestionType.WRITTEN.key,
+            QuestionType.CALCULATION.key,
+            QuestionType.VIVA.key
+        ))
     }
 }
 

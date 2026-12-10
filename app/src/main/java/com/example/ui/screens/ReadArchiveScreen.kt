@@ -118,20 +118,8 @@ fun ReadArchiveScreen(
                             )
                             Text(
                                 text = tr(
-                                    "জিমেইল: ${activeEmail.ifBlank { "অফলাইন/লোকাল" }} • ${
-                                        when {
-                                            !isOnline -> "অফলাইন • লোকাল সেভ"
-                                            pendingSyncCount > 0 -> "সিঙ্ক বাকি: $pendingSyncCount"
-                                            else -> "ক্লাউডে সিঙ্কড"
-                                        }
-                                    }",
-                                    "Gmail: ${activeEmail.ifBlank { "Offline/Local" }} • ${
-                                        when {
-                                            !isOnline -> "Offline • Saved locally"
-                                            pendingSyncCount > 0 -> "Pending sync: $pendingSyncCount"
-                                            else -> "Synced"
-                                        }
-                                    }"
+                                    "এই ডিভাইসে সংরক্ষিত • ইন্টারনেট ছাড়াই রিভিশন করুন",
+                                    "Saved on this device • Revise offline anytime"
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -248,8 +236,8 @@ fun ReadArchiveScreen(
                         )
                         Text(
                             text = tr(
-                                "নেটওয়ার্কিং, অপারেটর বা এক্সাম রিভিউ থেকে যেকোনো প্রশ্নে \"পড়া হয়েছে\" চাপলে সেটি আপনার এই Gmail অ্যাকাউন্টের জন্য এখানে সংরক্ষিত হবে।",
-                                "Tap 'Mark Read' on any question in Networking, Operator, or Exam review to save it privately under your Gmail account here."
+                                "নেটওয়ার্কিং, অপারেটর বা এক্সাম রিভিউ থেকে যেকোনো প্রশ্নে \"পড়া হয়েছে\" চাপলে সেটি আপনার রিভিশনের জন্য এখানে সংরক্ষিত হবে।",
+                                "Tap 'Mark Read' on any question in Networking, Operator, or Exam review to save it here for your revision."
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

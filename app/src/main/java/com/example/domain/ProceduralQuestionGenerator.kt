@@ -72,8 +72,26 @@ object ProceduralQuestionGenerator {
         forcedTypeKey: String,
         seed: Long,
         index: Int
+    ): QuestionEntity = generateIndexedQuestion(
+        id = id,
+        trackFilter = trackFilter,
+        topicFilter = topicFilter,
+        difficultyFilter = difficultyFilter,
+        forcedTypeKey = forcedTypeKey,
+        seed = seed,
+        index = index.toLong()
+    )
+
+    fun generateIndexedQuestion(
+        id: String,
+        trackFilter: String,
+        topicFilter: String,
+        difficultyFilter: String,
+        forcedTypeKey: String,
+        seed: Long,
+        index: Long
     ): QuestionEntity {
-        val mixedSeed = seed xor ((index.toLong() + 1L) * 0x9E3779B97F4A7C15uL.toLong()) xor forcedTypeKey.hashCode().toLong()
+        val mixedSeed = seed xor ((index + 1L) * 0x9E3779B97F4A7C15uL.toLong()) xor forcedTypeKey.hashCode().toLong()
         val rng = Random(mixedSeed)
         val candidateTopics = if (topicFilter == "ALL") {
             NetTopic.topicsForTrack(trackFilter)
@@ -86,10 +104,10 @@ object ProceduralQuestionGenerator {
         } else {
             difficultyFilter
         }
-        val resolvedType = if (forcedTypeKey == QuestionType.WRITTEN.key && rng.nextInt(4) == 0) {
-            QuestionType.CALCULATION.key
-        } else {
-            forcedTypeKey
+        val resolvedType = when (forcedTypeKey.uppercase()) {
+            "ALL", "MIXED" -> resolveQuestionType("MIXED", rng)
+            QuestionType.WRITTEN.key -> if (rng.nextInt(4) == 0) QuestionType.CALCULATION.key else QuestionType.WRITTEN.key
+            else -> forcedTypeKey
         }
         return generateForTopic(
             id = id,

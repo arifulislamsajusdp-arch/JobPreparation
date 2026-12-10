@@ -87,7 +87,7 @@ fun ExamScreen(
     onStartExam: () -> Unit,
     onSelectAnswer: (String, Int) -> Unit,
     onUpdateWrittenAnswer: (String, String) -> Unit,
-    onGoToQuestion: (Int) -> Unit,
+    onGoToQuestion: (Long) -> Unit,
     onSubmitExam: () -> Unit,
     onToggleResultOutcome: (String, Boolean) -> Unit,
     onGradeWithAi: (QuestionEntity) -> Unit = {},
@@ -145,7 +145,7 @@ private fun ExamRunningView(
     state: ExamUiState,
     onSelectAnswer: (String, Int) -> Unit,
     onUpdateWrittenAnswer: (String, String) -> Unit,
-    onGoToQuestion: (Int) -> Unit,
+    onGoToQuestion: (Long) -> Unit,
     onSubmitExam: () -> Unit,
     onAbortExam: () -> Unit
 ) {
@@ -223,7 +223,7 @@ private fun ExamRunningView(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = jumpInput,
-                        onValueChange = { raw -> jumpInput = raw.filter { it.isDigit() }.take(6) },
+                        onValueChange = { raw -> jumpInput = raw.filter { it.isDigit() }.take(10) },
                         label = { Text(tr("প্রশ্ন নম্বর (১ - ${numFormatter.format(state.totalQuestionCount)})", "Question # (1 - ${numFormatter.format(state.totalQuestionCount)})")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -241,7 +241,7 @@ private fun ExamRunningView(
                                     selected = false,
                                     onClick = {
                                         showJumpDialog = false
-                                        onGoToQuestion(0)
+                                        onGoToQuestion(0L)
                                     },
                                     label = { Text("MCQ #1") }
                                 )
@@ -253,7 +253,7 @@ private fun ExamRunningView(
                                         showJumpDialog = false
                                         onGoToQuestion(deck.writtenStartIndex)
                                     },
-                                    label = { Text(tr("Written শুরু (#${numFormatter.format(deck.writtenStartIndex + 1)})", "Written (#${numFormatter.format(deck.writtenStartIndex + 1)})")) }
+                                    label = { Text(tr("Written শুরু (#${numFormatter.format(deck.writtenStartIndex + 1L)})", "Written (#${numFormatter.format(deck.writtenStartIndex + 1L)})")) }
                                 )
                             }
                             if (deck.vivaCount > 0) {
@@ -263,7 +263,7 @@ private fun ExamRunningView(
                                         showJumpDialog = false
                                         onGoToQuestion(deck.vivaStartIndex)
                                     },
-                                    label = { Text(tr("Viva শুরু (#${numFormatter.format(deck.vivaStartIndex + 1)})", "Viva (#${numFormatter.format(deck.vivaStartIndex + 1)})")) }
+                                    label = { Text(tr("Viva শুরু (#${numFormatter.format(deck.vivaStartIndex + 1L)})", "Viva (#${numFormatter.format(deck.vivaStartIndex + 1L)})")) }
                                 )
                             }
                         }
@@ -272,7 +272,7 @@ private fun ExamRunningView(
             },
             confirmButton = {
                 Button(onClick = {
-                    val target = (jumpInput.toIntOrNull() ?: 1) - 1
+                    val target = (jumpInput.toLongOrNull() ?: 1L) - 1L
                     showJumpDialog = false
                     onGoToQuestion(target)
                 }) {
@@ -394,16 +394,16 @@ private fun ExamRunningView(
         }
 
         LinearProgressIndicator(
-            progress = { (state.currentIndex + 1).toFloat() / state.totalQuestionCount.coerceAtLeast(1) },
+            progress = { ((state.currentIndex + 1L).toDouble() / state.totalQuestionCount.coerceAtLeast(1L).toDouble()).toFloat() },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
                 .clip(RoundedCornerShape(4.dp))
         )
 
-        // Windowed Question Navigator (safe even for 80,000+ questions!)
-        val windowStart = (state.currentIndex - 6).coerceAtLeast(0)
-        val windowEnd = (windowStart + 14).coerceAtMost((state.totalQuestionCount - 1).coerceAtLeast(0))
+        // Windowed Question Navigator (O(1) safe up to 6,000,000,000 questions offline!)
+        val windowStart = (state.currentIndex - 6L).coerceAtLeast(0L)
+        val windowEnd = (windowStart + 14L).coerceAtMost((state.totalQuestionCount - 1L).coerceAtLeast(0L))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -427,7 +427,7 @@ private fun ExamRunningView(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "${idx + 1}",
+                            text = "${idx + 1L}",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Bold
@@ -588,8 +588,8 @@ private fun ExamRunningView(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
-                onClick = { onGoToQuestion(state.currentIndex - 1) },
-                enabled = state.currentIndex > 0,
+                onClick = { onGoToQuestion(state.currentIndex - 1L) },
+                enabled = state.currentIndex > 0L,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -598,9 +598,9 @@ private fun ExamRunningView(
                 Text(tr("আগে", "Prev"))
             }
 
-            if (state.currentIndex < state.totalQuestionCount - 1) {
+            if (state.currentIndex < state.totalQuestionCount - 1L) {
                 Button(
-                    onClick = { onGoToQuestion(state.currentIndex + 1) },
+                    onClick = { onGoToQuestion(state.currentIndex + 1L) },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -612,7 +612,7 @@ private fun ExamRunningView(
 
             Button(
                 onClick = {
-                    if (state.currentIndex >= state.totalQuestionCount - 1) {
+                    if (state.currentIndex >= state.totalQuestionCount - 1L) {
                         onSubmitExam()
                     } else {
                         showSubmitDialog = true

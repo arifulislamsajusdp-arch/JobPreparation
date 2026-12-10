@@ -32,6 +32,12 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TipsAndUpdates
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Numbers
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -43,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -67,6 +75,8 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.MonoCodeFamily
 import com.example.ui.theme.tr
+import java.text.NumberFormat
+import java.util.Locale
 
 @Composable
 fun QuestionBankScreen(
@@ -83,6 +93,7 @@ fun QuestionBankScreen(
     bookmarkedIds: Set<String>,
     attemptedIds: Set<String>,
     readIds: Set<String> = emptySet(),
+    pageStart: Int = 0,
     onSearchChange: (String) -> Unit,
     onSelectTopic: (String) -> Unit,
     onSelectType: (String) -> Unit,
@@ -92,10 +103,78 @@ fun QuestionBankScreen(
     onToggleBookmarkedOnly: () -> Unit,
     onToggleBookmark: (QuestionEntity) -> Unit,
     onToggleRead: (QuestionEntity) -> Unit = {},
-    onLoadMore: () -> Unit
+    onLoadMore: () -> Unit,
+    onJumpToQuestionNumber: (Int) -> Unit = {},
+    onPrevPage: () -> Unit = {},
+    onNextPage: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val trackTopics = remember(track) { NetTopic.topicsForTrack(track.key) }
+    val numFormatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
+    var showJumpDialog by remember { mutableStateOf(false) }
+    var jumpInput by remember(pageStart) { mutableStateOf((pageStart + 1).toString()) }
+
+    if (showJumpDialog) {
+        val maxQuestionNum = totalMatchedCount.coerceAtLeast(1)
+        AlertDialog(
+            onDismissRequest = { showJumpDialog = false },
+            title = { Text(tr("সরাসরি প্রশ্নে যান (অফলাইন)", "Jump to Question (Offline)")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = jumpInput,
+                        onValueChange = { raw -> jumpInput = raw.filter { it.isDigit() }.take(10) },
+                        label = {
+                            Text(
+                                tr(
+                                    "প্রশ্ন নম্বর (১ - ${numFormatter.format(maxQuestionNum)})",
+                                    "Question # (1 - ${numFormatter.format(maxQuestionNum)})"
+                                )
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(1, 1000, 1_000_000, 1_000_000_000, 1_999_999_971).forEach { preset ->
+                            if (preset <= maxQuestionNum) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        showJumpDialog = false
+                                        onJumpToQuestionNumber(preset)
+                                    },
+                                    label = { Text("#${numFormatter.format(preset)}") }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val target = (jumpInput.toLongOrNull() ?: 1L)
+                        .coerceIn(1L, maxQuestionNum.toLong())
+                        .toInt()
+                    showJumpDialog = false
+                    onJumpToQuestionNumber(target)
+                }) {
+                    Text(tr("যান", "Go"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJumpDialog = false }) {
+                    Text(tr("বাতিল", "Cancel"))
+                }
+            }
+        )
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -308,6 +387,65 @@ fun QuestionBankScreen(
                     }
                 }
             } else {
+                if (!bookmarkedOnly && searchQuery.isBlank() && attemptedFilter == "ALL" && readFilter == "ALL" && totalMatchedCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = tr(
+                                    "#${numFormatter.format(pageStart + 1)}–#${numFormatter.format(pageStart + questions.size)} / ${numFormatter.format(totalMatchedCount)} (অফলাইন)",
+                                    "#${numFormatter.format(pageStart + 1)}–#${numFormatter.format(pageStart + questions.size)} of ${numFormatter.format(totalMatchedCount)} (Offline)"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        jumpInput = (pageStart + 1).toString()
+                                        showJumpDialog = true
+                                    }
+                                    .testTag("question_bank_jump_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Numbers,
+                                        contentDescription = tr("প্রশ্ন নম্বরে যান", "Jump"),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = tr("প্রশ্নে যান", "Jump #"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
@@ -325,22 +463,57 @@ fun QuestionBankScreen(
                         )
                     }
 
-                    if (questions.size < totalMatchedCount && !bookmarkedOnly) {
+                    if (!bookmarkedOnly && (pageStart > 0 || pageStart + questions.size < totalMatchedCount)) {
                         item {
-                            OutlinedButton(
-                                onClick = onLoadMore,
-                                shape = RoundedCornerShape(14.dp),
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                                    .testTag("load_more_questions_button")
+                                    .padding(vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    tr(
-                                        "আরও প্রশ্ন লোড করুন (${totalMatchedCount - questions.size}টি বাকি)",
-                                        "Load More (${totalMatchedCount - questions.size} remaining)"
-                                    )
-                                )
+                                if (questions.size < 150 && pageStart + questions.size < totalMatchedCount) {
+                                    OutlinedButton(
+                                        onClick = onLoadMore,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("load_more_questions_button")
+                                    ) {
+                                        Text(
+                                            tr(
+                                                "আরও ৩০টি লোড করুন (${numFormatter.format(totalMatchedCount - (pageStart + questions.size))}টি বাকি)",
+                                                "Load 30 More (${numFormatter.format(totalMatchedCount - (pageStart + questions.size))} remaining)"
+                                            )
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (pageStart > 0) {
+                                        OutlinedButton(
+                                            onClick = onPrevPage,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(tr("আগের পাতা", "Prev Page"))
+                                        }
+                                    }
+                                    if (pageStart + questions.size < totalMatchedCount) {
+                                        OutlinedButton(
+                                            onClick = onNextPage,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(tr("পরবর্তী পাতা", "Next Page"))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

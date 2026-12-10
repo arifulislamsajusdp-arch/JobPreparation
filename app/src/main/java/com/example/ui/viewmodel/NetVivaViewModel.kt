@@ -23,7 +23,6 @@ import com.example.data.local.SyncStatus
 import com.example.data.local.ThemePreferences
 import com.example.data.local.TopicCountRow
 import com.example.data.remote.AttemptedQuestionInput
-import com.example.data.remote.AuthManager
 import com.example.data.remote.ExamAttempt
 import com.example.data.remote.UserProfile
 import com.example.data.remote.UserProgressRepository
@@ -56,6 +55,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -210,7 +210,7 @@ class NetVivaViewModel(
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
 
-    // Per-Gmail Attempted & Read Question IDs
+    // Local / User Attempted & Read Question IDs
     val attemptedIds: StateFlow<Set<String>> = dao.observeAttemptedQuestionIds(currentUserId)
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
@@ -232,12 +232,14 @@ class NetVivaViewModel(
     val totalReadCount: StateFlow<Int> = dao.observeReadCount(currentUserId, "ALL")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
 
-    // Track counts & question lists
+    // Track counts & question lists (2,000,000,000 offline questions per track)
     val netTotalQuestionCount: StateFlow<Int> = dao.observeTotalQuestionCount(StudyTrack.NETWORKING.key)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
+        .map { maxOf(it, OFFLINE_POOL_PER_TRACK) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), OFFLINE_POOL_PER_TRACK)
 
     val opTotalQuestionCount: StateFlow<Int> = dao.observeTotalQuestionCount(StudyTrack.COMPUTER_OPERATOR.key)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
+        .map { maxOf(it, OFFLINE_POOL_PER_TRACK) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), OFFLINE_POOL_PER_TRACK)
 
     val netTopicCounts: StateFlow<List<TopicCountRow>> = dao.observeTopicCounts(StudyTrack.NETWORKING.key)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
@@ -257,10 +259,14 @@ class NetVivaViewModel(
                 readFilter = f.readFilter,
                 searchQuery = f.searchQuery.trim()
             ).map { dbCount ->
-                maxOf(dbCount, 2_000_000_000)
+                if (f.bookmarkedOnly || f.attemptedFilter == "ATTEMPTED" || f.readFilter == "READ") {
+                    dbCount
+                } else {
+                    maxOf(dbCount, OFFLINE_POOL_PER_TRACK)
+                }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 2_000_000_000)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), OFFLINE_POOL_PER_TRACK)
 
     val netQuestions: StateFlow<List<QuestionEntity>> = combine(
         _netFilter.flatMapLatest { f ->
@@ -273,46 +279,22 @@ class NetVivaViewModel(
                 attemptedFilter = f.attemptedFilter,
                 readFilter = f.readFilter,
                 searchQuery = f.searchQuery.trim(),
-                limit = f.limit
+                limit = 250
             )
         },
-        _netFilter.map { it.bookmarkedOnly }.distinctUntilChanged(),
-        _netFilter.map { it.selectedTopic }.distinctUntilChanged(),
-        _netFilter.map { it.selectedDifficulty }.distinctUntilChanged(),
-        _netFilter.map { it.selectedType }.distinctUntilChanged(),
-        _netFilter.map { it.limit }.distinctUntilChanged(),
-        bookmarkedIds
-    ) { args ->
-        @Suppress("UNCHECKED_CAST")
-        val list = args[0] as List<QuestionEntity>
-        val onlyBookmarks = args[1] as Boolean
-        val topic = args[2] as String
-        val difficulty = args[3] as String
-        val type = args[4] as String
-        val limit = args[5] as Int
-        val savedIds = args[6] as Set<String>
-
-        val curated = if (onlyBookmarks) {
-            list.filter { q ->
-                val safeId = sanitizeDocId(q.id)
-                q.id in savedIds || safeId in savedIds
-            }
-        } else {
-            list
-        }
-        val needed = limit - curated.size
-        if (needed > 0 && !onlyBookmarks) {
-            val procedural = ProceduralQuestionGenerator.generateUniqueQuestions(
-                count = needed.coerceAtMost(2000),
-                topicFilter = topic,
-                difficultyFilter = difficulty,
-                examMode = type,
-                trackFilter = StudyTrack.NETWORKING.key
-            )
-            curated + procedural
-        } else {
-            curated
-        }
+        _netFilter,
+        bookmarkedIds,
+        attemptedIds,
+        readIds
+    ) { curatedList, filter, savedIds, attemptedSet, readSet ->
+        buildOfflineTrackQuestions(
+            trackKey = StudyTrack.NETWORKING.key,
+            curatedList = curatedList,
+            filter = filter,
+            savedIds = savedIds,
+            attemptedSet = attemptedSet,
+            readSet = readSet
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
     val opFilteredCount: StateFlow<Int> = _opFilter
@@ -327,10 +309,14 @@ class NetVivaViewModel(
                 readFilter = f.readFilter,
                 searchQuery = f.searchQuery.trim()
             ).map { dbCount ->
-                maxOf(dbCount, 2_000_000_000)
+                if (f.bookmarkedOnly || f.attemptedFilter == "ATTEMPTED" || f.readFilter == "READ") {
+                    dbCount
+                } else {
+                    maxOf(dbCount, OFFLINE_POOL_PER_TRACK)
+                }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 2_000_000_000)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), OFFLINE_POOL_PER_TRACK)
 
     val opQuestions: StateFlow<List<QuestionEntity>> = combine(
         _opFilter.flatMapLatest { f ->
@@ -343,47 +329,112 @@ class NetVivaViewModel(
                 attemptedFilter = f.attemptedFilter,
                 readFilter = f.readFilter,
                 searchQuery = f.searchQuery.trim(),
-                limit = f.limit
+                limit = 250
             )
         },
-        _opFilter.map { it.bookmarkedOnly }.distinctUntilChanged(),
-        _opFilter.map { it.selectedTopic }.distinctUntilChanged(),
-        _opFilter.map { it.selectedDifficulty }.distinctUntilChanged(),
-        _opFilter.map { it.selectedType }.distinctUntilChanged(),
-        _opFilter.map { it.limit }.distinctUntilChanged(),
-        bookmarkedIds
-    ) { args ->
-        @Suppress("UNCHECKED_CAST")
-        val list = args[0] as List<QuestionEntity>
-        val onlyBookmarks = args[1] as Boolean
-        val topic = args[2] as String
-        val difficulty = args[3] as String
-        val type = args[4] as String
-        val limit = args[5] as Int
-        val savedIds = args[6] as Set<String>
+        _opFilter,
+        bookmarkedIds,
+        attemptedIds,
+        readIds
+    ) { curatedList, filter, savedIds, attemptedSet, readSet ->
+        buildOfflineTrackQuestions(
+            trackKey = StudyTrack.COMPUTER_OPERATOR.key,
+            curatedList = curatedList,
+            filter = filter,
+            savedIds = savedIds,
+            attemptedSet = attemptedSet,
+            readSet = readSet
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-        val curated = if (onlyBookmarks) {
-            list.filter { q ->
+    private fun buildOfflineTrackQuestions(
+        trackKey: String,
+        curatedList: List<QuestionEntity>,
+        filter: TrackBrowseFilter,
+        savedIds: Set<String>,
+        attemptedSet: Set<String>,
+        readSet: Set<String>
+    ): List<QuestionEntity> {
+        if (filter.bookmarkedOnly) {
+            return curatedList.filter { q ->
                 val safeId = sanitizeDocId(q.id)
                 q.id in savedIds || safeId in savedIds
+            }.take(filter.limit.coerceIn(30, 250))
+        }
+
+        val query = filter.searchQuery.trim()
+        val pageLimit = filter.limit.coerceIn(30, 150)
+        val pageStart = filter.pageStart.coerceIn(0, OFFLINE_POOL_PER_TRACK - 1)
+        val seed = stableBrowseSeed(
+            trackKey = trackKey,
+            topic = filter.selectedTopic,
+            type = filter.selectedType,
+            difficulty = filter.selectedDifficulty
+        )
+
+        if (query.isBlank() && filter.attemptedFilter == "ALL" && filter.readFilter == "ALL") {
+            val windowEnd = minOf(OFFLINE_POOL_PER_TRACK.toLong(), pageStart.toLong() + pageLimit.toLong()).toInt()
+            val results = ArrayList<QuestionEntity>(windowEnd - pageStart)
+            for (idx in pageStart until windowEnd) {
+                if (idx < curatedList.size) {
+                    results.add(curatedList[idx])
+                } else {
+                    results.add(
+                        ProceduralQuestionGenerator.generateIndexedQuestion(
+                            id = "vbank_${trackKey.lowercase()}_${filter.selectedTopic.lowercase()}_${filter.selectedType.lowercase()}_${filter.selectedDifficulty.lowercase()}_$idx",
+                            trackFilter = trackKey,
+                            topicFilter = filter.selectedTopic,
+                            difficultyFilter = filter.selectedDifficulty,
+                            forcedTypeKey = filter.selectedType,
+                            seed = seed,
+                            index = idx.toLong()
+                        )
+                    )
+                }
             }
-        } else {
-            list
+            return results
         }
-        val needed = limit - curated.size
-        if (needed > 0 && !onlyBookmarks) {
-            val procedural = ProceduralQuestionGenerator.generateUniqueQuestions(
-                count = needed.coerceAtMost(2000),
-                topicFilter = topic,
-                difficultyFilter = difficulty,
-                examMode = type,
-                trackFilter = StudyTrack.COMPUTER_OPERATOR.key
+
+        if (filter.attemptedFilter == "ATTEMPTED" || filter.readFilter == "READ") {
+            return curatedList.take(pageLimit)
+        }
+
+        val results = curatedList.drop(pageStart).take(pageLimit).toMutableList()
+        if (results.size >= pageLimit) return results
+
+        val maxScan = if (query.isNotBlank()) 450 else pageLimit * 3
+        val scanBase = maxOf(pageStart, curatedList.size)
+        var scanned = 0
+        var offset = 0
+        while (results.size < pageLimit && scanned < maxScan) {
+            val idx = scanBase + offset
+            if (idx >= OFFLINE_POOL_PER_TRACK) break
+            offset++
+            scanned++
+            val candidate = ProceduralQuestionGenerator.generateIndexedQuestion(
+                id = "vbank_${trackKey.lowercase()}_${filter.selectedTopic.lowercase()}_${filter.selectedType.lowercase()}_${filter.selectedDifficulty.lowercase()}_$idx",
+                trackFilter = trackKey,
+                topicFilter = filter.selectedTopic,
+                difficultyFilter = filter.selectedDifficulty,
+                forcedTypeKey = filter.selectedType,
+                seed = seed,
+                index = idx.toLong()
             )
-            curated + procedural
-        } else {
-            curated
+            val safeId = sanitizeDocId(candidate.id)
+            if (filter.attemptedFilter == "UNSEEN" && (candidate.id in attemptedSet || safeId in attemptedSet)) continue
+            if (filter.readFilter == "UNREAD" && (candidate.id in readSet || safeId in readSet)) continue
+            if (query.isNotBlank()) {
+                val matched = candidate.questionBn.contains(query, ignoreCase = true) ||
+                    candidate.answerBn.contains(query, ignoreCase = true) ||
+                    candidate.explanationBn.contains(query, ignoreCase = true) ||
+                    candidate.englishFormulaOrCli.contains(query, ignoreCase = true) ||
+                    candidate.tags.contains(query, ignoreCase = true)
+                if (!matched) continue
+            }
+            results.add(candidate)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+        return results
+    }
 
     val netFormulas: StateFlow<List<FormulaEntity>> = combine(_netFormulaTopic, _netFormulaQuery) { t, q ->
         t to q.trim()
@@ -407,15 +458,18 @@ class NetVivaViewModel(
 
     init {
         bootstrapContent()
-        syncAttemptedQuestionsFromCloud()
-        syncReadQuestionsFromCloud()
-        syncBookmarksFromCloud()
-        syncExamAttemptsFromCloud()
-        observeConnectivityAndAuthSync()
+        if (firebaseAuth != null) {
+            syncAttemptedQuestionsFromCloud()
+            syncReadQuestionsFromCloud()
+            syncBookmarksFromCloud()
+            syncExamAttemptsFromCloud()
+            observeConnectivityAndAuthSync()
+        }
     }
 
     private fun observeConnectivityAndAuthSync() {
-        val authFlow = AuthManager.authStateFlow(firebaseAuth)
+        val auth = firebaseAuth ?: return
+        val authFlow = flowOf(auth.currentUser)
         viewModelScope.launch {
             combine(isOnline, authFlow) { online, user ->
                 online to user
@@ -757,7 +811,7 @@ class NetVivaViewModel(
         dist?.let { _distanceKm.value = it }
     }
 
-    // Read Archive filters & offline-first toggle ("পড়া হয়েছে" per Gmail)
+    // Read Archive filters & offline-first toggle ("পড়া হয়েছে")
     fun updateReadTrackFilter(track: String) {
         _readTrackFilter.value = track
         _readTopicFilter.value = "ALL"
@@ -774,13 +828,16 @@ class NetVivaViewModel(
     fun toggleReadQuestion(question: QuestionEntity) {
         val safeId = sanitizeDocId(question.id)
         val currentlyRead = question.id in readIds.value || safeId in readIds.value
+        val useCloudSync = firebaseAuth != null
         viewModelScope.launch {
             val existing = dao.getAllReadOnce(currentUserId).firstOrNull {
                 it.questionId == safeId || it.questionId == question.id
             }
             if (currentlyRead) {
-                if (existing?.syncState == SyncStatus.PENDING_UPSERT) {
-                    dao.deleteReadQuestion(currentUserId, existing.questionId)
+                if (!useCloudSync || existing?.syncState == SyncStatus.PENDING_UPSERT) {
+                    dao.deleteReadQuestion(currentUserId, safeId)
+                    dao.deleteReadQuestion(currentUserId, question.id)
+                    existing?.let { dao.deleteReadQuestion(currentUserId, it.questionId) }
                 } else {
                     dao.markReadQuestionPendingDelete(currentUserId, safeId)
                     dao.markReadQuestionPendingDelete(currentUserId, question.id)
@@ -800,41 +857,52 @@ class NetVivaViewModel(
                             explanationBn = question.explanationBn,
                             englishFormulaOrCli = question.englishFormulaOrCli,
                             readAtMs = System.currentTimeMillis(),
-                            syncState = SyncStatus.PENDING_UPSERT
+                            syncState = if (useCloudSync) SyncStatus.PENDING_UPSERT else SyncStatus.SYNCED
                         )
                     )
                 )
             }
-            flushPendingSyncToCloud()
+            if (useCloudSync) {
+                flushPendingSyncToCloud()
+            }
         }
     }
 
     fun markQuestionUnread(readItem: ReadQuestionEntity) {
+        val useCloudSync = firebaseAuth != null
         viewModelScope.launch {
-            if (readItem.syncState == SyncStatus.PENDING_UPSERT) {
+            if (!useCloudSync || readItem.syncState == SyncStatus.PENDING_UPSERT) {
                 dao.deleteReadQuestion(currentUserId, readItem.questionId)
             } else {
                 dao.markReadQuestionPendingDelete(currentUserId, readItem.questionId)
             }
-            flushPendingSyncToCloud()
+            if (useCloudSync) {
+                flushPendingSyncToCloud()
+            }
         }
     }
 
     fun toggleBookmark(question: QuestionEntity) {
         val safeId = sanitizeDocId(question.id)
         val isSaved = question.id in bookmarkedIds.value || safeId in bookmarkedIds.value
+        val useCloudSync = firebaseAuth != null
         viewModelScope.launch {
             val existing = dao.getAllBookmarksOnce(currentUserId).firstOrNull {
                 it.questionId == safeId || it.questionId == question.id
             }
             if (isSaved) {
-                if (existing?.syncState == SyncStatus.PENDING_UPSERT) {
-                    dao.deleteBookmarkPermanent(currentUserId, existing.questionId)
+                if (!useCloudSync || existing?.syncState == SyncStatus.PENDING_UPSERT) {
+                    dao.deleteBookmarkPermanent(currentUserId, safeId)
+                    dao.deleteBookmarkPermanent(currentUserId, question.id)
+                    existing?.let { dao.deleteBookmarkPermanent(currentUserId, it.questionId) }
                 } else {
                     dao.markBookmarkPendingDelete(currentUserId, safeId)
                     dao.markBookmarkPendingDelete(currentUserId, question.id)
                 }
             } else {
+                if (question.id.startsWith("vbank_") || question.id.startsWith("gen_") || question.id.startsWith("vex_")) {
+                    dao.upsertQuestions(listOf(question.copy(id = safeId)))
+                }
                 dao.upsertBookmarks(
                     listOf(
                         BookmarkEntity(
@@ -842,12 +910,14 @@ class NetVivaViewModel(
                             questionId = safeId,
                             topic = question.topic.ifBlank { "OSI" },
                             createdAtMs = System.currentTimeMillis(),
-                            syncState = SyncStatus.PENDING_UPSERT
+                            syncState = if (useCloudSync) SyncStatus.PENDING_UPSERT else SyncStatus.SYNCED
                         )
                     )
                 )
             }
-            flushPendingSyncToCloud()
+            if (useCloudSync) {
+                flushPendingSyncToCloud()
+            }
         }
     }
 
@@ -948,7 +1018,7 @@ class NetVivaViewModel(
                 curatedViva = curatedViva
             )
 
-            val firstQuestion = deck.questionAt(0)
+            val firstQuestion = deck.questionAt(0L)
             val totalSeconds = cfg.configDurationMinutes * 60
             lastSavedAttemptId = null
             lastSavedAttemptCreatedAtMs = null
@@ -958,9 +1028,9 @@ class NetVivaViewModel(
                 deck = deck,
                 totalQuestionCount = deck.totalCount,
                 autoGeneratedCount = deck.autoGeneratedCount,
-                currentIndex = 0,
+                currentIndex = 0L,
                 currentQuestion = firstQuestion,
-                currentIsMcq = deck.isMcqSlot(0),
+                currentIsMcq = deck.isMcqSlot(0L),
                 answeredIndices = emptySet(),
                 selectedAnswers = emptyMap(),
                 writtenAnswers = emptyMap(),
@@ -1023,10 +1093,10 @@ class NetVivaViewModel(
         }
     }
 
-    fun goToExamQuestion(index: Int) {
+    fun goToExamQuestion(index: Long) {
         _examUiState.update { state ->
             val deck = state.deck ?: return@update state
-            val clamped = index.coerceIn(0, (deck.totalCount - 1).coerceAtLeast(0))
+            val clamped = index.coerceIn(0L, (deck.totalCount - 1L).coerceAtLeast(0L))
             state.copy(
                 currentIndex = clamped,
                 currentQuestion = deck.questionAt(clamped),
@@ -1039,12 +1109,12 @@ class NetVivaViewModel(
         examTimerJob?.cancel()
         val state = _examUiState.value
         val deck = state.deck ?: return
-        if (state.stage != ExamStage.RUNNING || deck.totalCount <= 0) return
+        if (state.stage != ExamStage.RUNNING || deck.totalCount <= 0L) return
 
-        val indicesToReview = if (deck.totalCount <= 100) {
-            (0 until deck.totalCount).toList()
+        val indicesToReview: List<Long> = if (deck.totalCount <= 100L) {
+            (0L until deck.totalCount).toList()
         } else {
-            val baseIndices = (0 until minOf(deck.totalCount, 30)).toSet()
+            val baseIndices = (0L until minOf(deck.totalCount, 30L)).toSet()
             (state.answeredIndices + baseIndices).toList().sorted().take(200)
         }
 
@@ -1110,7 +1180,7 @@ class NetVivaViewModel(
                 .filter { entry ->
                     state.selectedAnswers.containsKey(entry.question.id) ||
                         !state.writtenAnswers[entry.question.id].isNullOrBlank() ||
-                        deck.totalCount <= 100
+                        deck.totalCount <= 100L
                 }
                 .map { it.question }
                 .take(200)
@@ -1307,6 +1377,7 @@ class NetVivaViewModel(
         outcomes: Map<String, Boolean>
     ) {
         if (questions.isEmpty()) return
+        val useCloudSync = firebaseAuth != null
         val existingMap = dao.getAllAttemptedOnce(currentUserId).associateBy { it.questionId }
         val nowMs = System.currentTimeMillis()
         val localEntities = questions.map { q ->
@@ -1320,46 +1391,52 @@ class NetVivaViewModel(
                 attemptCount = (prevCount + 1).coerceAtMost(1000),
                 lastCorrect = outcomes[q.id] == true,
                 lastAttemptedAtMs = nowMs,
-                syncState = SyncStatus.PENDING_UPSERT
+                syncState = if (useCloudSync) SyncStatus.PENDING_UPSERT else SyncStatus.SYNCED
             )
         }
         dao.upsertAttemptedQuestions(localEntities)
-        flushPendingSyncToCloud()
+        if (useCloudSync) {
+            flushPendingSyncToCloud()
+        }
     }
 
     private suspend fun persistExamAttemptLocalAndEnqueueSync(
         topicFilter: String,
         difficultyFilter: String,
         examMode: String,
-        totalQuestions: Int,
+        totalQuestions: Long,
         correctCount: Int,
         scorePercent: Int,
         elapsedSeconds: Int,
         breakdown: Map<String, Int>
     ) {
+        val useCloudSync = firebaseAuth != null
         val nowMs = System.currentTimeMillis()
         val attemptId = lastSavedAttemptId ?: "att_$nowMs"
         val createdAtMs = lastSavedAttemptCreatedAtMs ?: nowMs
         lastSavedAttemptId = attemptId
         lastSavedAttemptCreatedAtMs = createdAtMs
 
+        val boundedTotal = totalQuestions.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         val entity = ExamAttemptEntity(
             id = attemptId,
             userId = currentUserId,
             topicFilter = topicFilter.ifBlank { "ALL" }.take(50),
             difficultyFilter = difficultyFilter.ifBlank { "ALL" }.take(20),
             examMode = examMode,
-            totalQuestions = totalQuestions.coerceIn(1, 200_000),
-            correctCount = correctCount.coerceIn(0, totalQuestions.coerceAtLeast(1)),
+            totalQuestions = boundedTotal,
+            correctCount = correctCount.coerceIn(0, boundedTotal.coerceAtLeast(1)),
             scorePercent = scorePercent.coerceIn(0, 100),
             durationSeconds = elapsedSeconds.coerceIn(0, 86_400),
             topicBreakdownEncoded = ExamAttemptEntity.encodeTopicBreakdown(breakdown),
             completedAtMs = createdAtMs,
-            syncState = SyncStatus.PENDING_UPSERT
+            syncState = if (useCloudSync) SyncStatus.PENDING_UPSERT else SyncStatus.SYNCED
         )
         dao.upsertExamAttempts(listOf(entity))
         _examUiState.update { it.copy(isSavingResult = false) }
-        flushPendingSyncToCloud()
+        if (useCloudSync) {
+            flushPendingSyncToCloud()
+        }
     }
 
     private data class ScoreMetrics(
@@ -1371,7 +1448,7 @@ class NetVivaViewModel(
     )
 
     private fun computeScoreMetrics(
-        totalDeckCount: Int,
+        totalDeckCount: Long,
         reviewItems: List<ExamReviewEntry>,
         outcomes: Map<String, Boolean>,
         writtenGrades: Map<String, WrittenGradeResult>
@@ -1394,7 +1471,7 @@ class NetVivaViewModel(
                 writtenEarned += writtenGrades[q.id]?.scoreOutOf10 ?: 0
             }
         }
-        val denom = totalDeckCount.coerceAtLeast(1)
+        val denom = totalDeckCount.coerceAtLeast(1L).toDouble()
         val scorePercent = ((correctCount * 100.0) / denom).toInt().coerceIn(0, 100)
         val breakdown = topicTotals.mapValues { (topic, count) ->
             val hits = topicCorrects[topic] ?: 0
@@ -1433,6 +1510,20 @@ class NetVivaViewModel(
         const val TAG = "NetVivaVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
         const val MAX_AUTO_AI_BATCH = 10
+        const val OFFLINE_POOL_PER_TRACK = 2_000_000_000
+
+        fun stableBrowseSeed(
+            trackKey: String,
+            topic: String,
+            type: String,
+            difficulty: String
+        ): Long {
+            var h = 1125899906842597L
+            for (part in listOf(trackKey, topic, type, difficulty)) {
+                h = h * 1315423911L xor part.hashCode().toLong()
+            }
+            return h
+        }
 
         fun sanitizeDocId(raw: String): String =
             raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)

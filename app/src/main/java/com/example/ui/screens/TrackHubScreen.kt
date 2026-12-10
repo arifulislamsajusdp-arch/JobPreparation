@@ -186,7 +186,7 @@ fun TrackHubScreen(
                     studentLevel = studentLevel,
                     topicCounts = topicCounts,
                     onOpenTopicQuestions = { topicKey ->
-                        onUpdateFilter { it.copy(selectedTopic = topicKey, limit = 30) }
+                        onUpdateFilter { it.copy(selectedTopic = topicKey, pageStart = 0, limit = 30) }
                         subMode = TrackSubMode.QUESTIONS
                     },
                     onOpenLab = { subMode = TrackSubMode.LAB },
@@ -207,16 +207,35 @@ fun TrackHubScreen(
                     bookmarkedIds = bookmarkedIds,
                     attemptedIds = attemptedIds,
                     readIds = readIds,
-                    onSearchChange = { q -> onUpdateFilter { it.copy(searchQuery = q, limit = 30) } },
-                    onSelectTopic = { t -> onUpdateFilter { it.copy(selectedTopic = t, limit = 30) } },
-                    onSelectType = { t -> onUpdateFilter { it.copy(selectedType = t, limit = 30) } },
-                    onSelectDifficulty = { d -> onUpdateFilter { it.copy(selectedDifficulty = d, limit = 30) } },
-                    onSelectAttemptedFilter = { f -> onUpdateFilter { it.copy(attemptedFilter = f, limit = 30) } },
-                    onSelectReadFilter = { rf -> onUpdateFilter { it.copy(readFilter = rf, limit = 30) } },
-                    onToggleBookmarkedOnly = { onUpdateFilter { it.copy(bookmarkedOnly = !it.bookmarkedOnly) } },
+                    pageStart = filterState.pageStart,
+                    onSearchChange = { q -> onUpdateFilter { it.copy(searchQuery = q, pageStart = 0, limit = 30) } },
+                    onSelectTopic = { t -> onUpdateFilter { it.copy(selectedTopic = t, pageStart = 0, limit = 30) } },
+                    onSelectType = { t -> onUpdateFilter { it.copy(selectedType = t, pageStart = 0, limit = 30) } },
+                    onSelectDifficulty = { d -> onUpdateFilter { it.copy(selectedDifficulty = d, pageStart = 0, limit = 30) } },
+                    onSelectAttemptedFilter = { f -> onUpdateFilter { it.copy(attemptedFilter = f, pageStart = 0, limit = 30) } },
+                    onSelectReadFilter = { rf -> onUpdateFilter { it.copy(readFilter = rf, pageStart = 0, limit = 30) } },
+                    onToggleBookmarkedOnly = { onUpdateFilter { it.copy(bookmarkedOnly = !it.bookmarkedOnly, pageStart = 0) } },
                     onToggleBookmark = onToggleBookmark,
                     onToggleRead = onToggleRead,
-                    onLoadMore = { onUpdateFilter { it.copy(limit = it.limit + 30) } }
+                    onLoadMore = { onUpdateFilter { it.copy(limit = (it.limit + 30).coerceAtMost(150)) } },
+                    onJumpToQuestionNumber = { qNum ->
+                        onUpdateFilter {
+                            val targetStart = (qNum - 1).coerceIn(0, 1_999_999_970)
+                            it.copy(pageStart = targetStart, limit = 30)
+                        }
+                    },
+                    onPrevPage = {
+                        onUpdateFilter {
+                            val prevStart = (it.pageStart - 30).coerceAtLeast(0)
+                            it.copy(pageStart = prevStart, limit = 30)
+                        }
+                    },
+                    onNextPage = {
+                        onUpdateFilter {
+                            val nextStart = (it.pageStart + it.limit).coerceAtMost(1_999_999_970)
+                            it.copy(pageStart = nextStart, limit = 30)
+                        }
+                    }
                 )
 
                 TrackSubMode.LAB -> FormulaLabScreen(
@@ -374,8 +393,12 @@ private fun TrackOverviewContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HubStatCard(
-                        title = tr("মোট প্রশ্ন", "Seed Qs"),
-                        value = "$totalTrackQuestions+",
+                        title = tr("অফলাইন প্রশ্ন", "Offline Qs"),
+                        value = if (totalTrackQuestions >= 2_000_000_000) {
+                            tr("২০০ কোটি", "2B+")
+                        } else {
+                            "$totalTrackQuestions+"
+                        },
                         icon = if (track == StudyTrack.NETWORKING) Icons.Rounded.Hub else Icons.Rounded.Computer,
                         accent = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
@@ -431,7 +454,7 @@ private fun TrackOverviewContent(
                                 )
                             }
                             Text(
-                                text = tr("অসীম অটো প্রশ্ন", "Unlimited Auto Pool"),
+                                text = tr("২,০০,০০,০০,০০০ অফলাইন প্রশ্ন", "2,000,000,000 Offline Qs"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -570,7 +593,7 @@ private fun HubTopicCard(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = tr("$questionCount+ প্রশ্ন", "$questionCount+ Qs"),
+                        text = tr("২B+ অফলাইন", "2B+ Offline"),
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )

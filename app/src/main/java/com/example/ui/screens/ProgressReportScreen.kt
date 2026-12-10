@@ -199,36 +199,6 @@ private fun ReportDashboardContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        if (!isOnline || pendingSyncCount > 0) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AmberWarning.copy(alpha = 0.16f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("reports_sync_status_banner")
-                ) {
-                    Text(
-                        text = if (!isOnline) {
-                            tr(
-                                "অফলাইন মোডে রিপোর্ট ও চার্ট চালু আছে (${pendingSyncCount}টি সিঙ্ক বাকি)",
-                                "Reports active offline ($pendingSyncCount pending cloud sync)"
-                            )
-                        } else {
-                            tr(
-                                "জিমেইল ক্লাউডে $pendingSyncCount টি অফলাইন আপডেট সিঙ্ক হচ্ছে...",
-                                "Syncing $pendingSyncCount offline updates to Gmail cloud..."
-                            )
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = AmberWarning,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
-        }
-
         // Student Level Banner Card
         item {
             Card(
